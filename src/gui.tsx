@@ -34,6 +34,7 @@ export default Plugin.define({
       "panel.tags": "Tags",
       "panel.branches": "branches",
       "panel.commitBy": "By",
+      "panel.committer": "Committer",
       "panel.commitPreview": "Commit preview",
       "panel.description": "Description",
       "panel.noDescription": "No commit description.",

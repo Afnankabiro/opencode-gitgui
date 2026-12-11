@@ -17,6 +17,8 @@ diffs, and run common Git actions from **OpenCode Desktop**.
   yesterday or a few days ago, then a plain date for older commits.
 - Hover a commit for one second to preview its full message with Markdown
   rendering, plus copy actions for the hash and the whole message.
+- Open the author's (or committer's) GitHub profile from the preview or
+  detail card when their commit email is a GitHub noreply address.
 - View syntax-highlighted diffs for common programming languages.
 - Check working-tree status and recover from cherry-pick or revert conflicts.
 - Refresh repository data or fetch all configured remotes.

@@ -14,6 +14,7 @@ import { GitGraphRpc } from "../rpc"
 import { combineBranchRefs, countLogicalBranches, type BranchLabel } from "../shared/branches"
 import { BranchPill } from "./branch-pill"
 import { formatCommitDateLabel } from "./commit-date"
+import { gitHubProfileUrl } from "./github-profile"
 import { TagPill } from "./tag-pill"
 import type { DiffLineKind, HighlightedLine, TokenKind } from "./highlight"
 import { highlightPatch } from "./highlight"
@@ -239,6 +240,30 @@ function DiffView(props: DiffViewProps) {
         </Show>
       </Show>
     </div>
+  )
+}
+
+/**
+ * An author or committer name, linked to their GitHub profile in the system
+ * browser when their commit email is a GitHub noreply address (the only
+ * case that maps to a username with certainty); plain text otherwise.
+ */
+function AuthorLink(props: { readonly name: string; readonly email: string }) {
+  const ctx = usePlugin()
+  const url = gitHubProfileUrl(props.email)
+  if (!url) return <>{props.name || props.email}</>
+  return (
+    <a
+      href={url}
+      title={url}
+      onClick={(event) => {
+        event.preventDefault()
+        ctx.system.openExternal(url)
+      }}
+      style={{ color: "inherit", "text-decoration": "underline", cursor: "pointer" }}
+    >
+      {props.name || props.email}
+    </a>
   )
 }
 
@@ -1391,8 +1416,21 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                         >
                           <strong style={{ "font-size": "14px", "line-height": 1.4 }}>{commit.subject}</strong>
                           <span style={{ "overflow-wrap": "anywhere" }}>
-                            {ctx.t("panel.commitBy")} {commit.author} · {commitDate(commit.timestamp)}
+                            {ctx.t("panel.commitBy")}{" "}
+                            <AuthorLink name={commit.author} email={commit.email} /> ·{" "}
+                            {commitDate(commit.timestamp)}
                           </span>
+                          <Show
+                            when={
+                              commit.committerName !== commit.author ||
+                              commit.committerEmail !== commit.email
+                            }
+                          >
+                            <span style={{ "overflow-wrap": "anywhere" }}>
+                              {ctx.t("panel.committer")}:{" "}
+                              <AuthorLink name={commit.committerName} email={commit.committerEmail} />
+                            </span>
+                          </Show>
                           <code style={{ "word-break": "break-all", opacity: 0.8 }}>{commit.hash}</code>
                           <Show when={commit.hash === headHash()}>
                             <span style={{ color: "#78a9ff" }}>{ctx.t("panel.headTitle")}</span>
@@ -1690,9 +1728,21 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
               {previewed().subject || ctx.t("panel.noSubject")}
             </strong>
             <span style={{ opacity: 0.75 }}>
-              {previewed().author} · {formatCommitDateLabel(previewed().timestamp, now())} ·{" "}
+              <AuthorLink name={previewed().author} email={previewed().email} /> ·{" "}
+              {formatCommitDateLabel(previewed().timestamp, now())} ·{" "}
               {commitDate(previewed().timestamp)}
             </span>
+            <Show
+              when={
+                previewed().committerName !== previewed().author ||
+                previewed().committerEmail !== previewed().email
+              }
+            >
+              <span style={{ opacity: 0.75 }}>
+                {ctx.t("panel.committer")}:{" "}
+                <AuthorLink name={previewed().committerName} email={previewed().committerEmail} />
+              </span>
+            </Show>
             <code style={{ "word-break": "break-all", opacity: 0.8 }}>{previewed().hash}</code>
             <Show when={previewed().parents.length > 0}>
               <span style={{ opacity: 0.75 }}>

@@ -648,6 +648,29 @@ visible anywhere in the panel.
   surface for a row; the HEAD and merge badges keep their explanatory
   titles.
 
+## GitHub profile links for author and committer — 2026-12-11
+
+Goal: reach an author's GitHub profile from the panel without leaving the
+graph to search for them.
+
+- History records now also carry the author email and the committer
+  name/email (`%ae`, `%cn`, `%ce` appended to the existing log format, and
+  the matching additive fields in the `Commit` RPC schema). No new Git
+  commands are run.
+- A name links to `https://github.com/<username>` in the system browser
+  only when the commit email is a GitHub noreply address
+  (`<id>+<username>@users.noreply.github.com` or the legacy
+  `<username>@users.noreply.github.com`), which embeds the username with
+  certainty. Personal addresses stay plain text: they reveal no GitHub
+  username, and guessing from the display name could link to a stranger.
+- The link is used for the author in the hover preview and the detail card,
+  and for the committer on an extra line shown only when the committer
+  differs from the author (typical for cherry-picked or rebased commits).
+  History rows stay plain text: they are click targets themselves, so a
+  nested link would fight the expand-on-click behaviour.
+- New unit tests cover the noreply forms, case handling, bare user IDs,
+  lookalike domains, and invalid usernames.
+
 ## Current status against the original brief
 
 | Original feature | Status |
@@ -661,6 +684,7 @@ visible anywhere in the panel.
 | Commit selection details | Done: metadata, tags, containing branches, changed files and stats, per-file diffs, and a whole-commit patch view |
 | Commit age in history rows | Done: relative label (minutes/hours ago, yesterday, 2–3 days ago) with a plain date for older commits; exact date/time on hover and in the detail card |
 | Commit hover preview | Done: one-second hover opens a side preview with the full message (Markdown body fetched lazily via `commitBody`, capped at 16 Ki characters), metadata, and copy-hash / copy-message actions |
+| GitHub profile links | Done: author/committer link to `github.com/<username>` when their commit email is a `users.noreply.github.com` address; plain text otherwise |
 | File diffs with syntax highlighting | Done: unified diff viewer with line colors and per-line syntax highlighting for common languages |
 | Search by message or hash | Done: full history, server-side, combines with branch filter |
 | Filter by branch | Done: local and remote branches |

@@ -27,7 +27,17 @@ const parentHash = "b".repeat(40)
 describe("Git log parsing", () => {
   it("parses commits, parents, metadata, and decorations", () => {
     const output =
-      [firstHash, parentHash, "Ada Lovelace", "1700000000", "Add graph", "HEAD -> main, origin/main"].join("\0") +
+      [
+        firstHash,
+        parentHash,
+        "Ada Lovelace",
+        "1700000000",
+        "Add graph",
+        "HEAD -> main, origin/main",
+        "123456+ada@users.noreply.github.com",
+        "Grace Hopper",
+        "grace@example.invalid",
+      ].join("\0") +
       "\x1e\n"
 
     expect(parseGitLog(output)).toEqual([
@@ -35,6 +45,9 @@ describe("Git log parsing", () => {
         hash: firstHash,
         parents: [parentHash],
         author: "Ada Lovelace",
+        email: "123456+ada@users.noreply.github.com",
+        committerName: "Grace Hopper",
+        committerEmail: "grace@example.invalid",
         timestamp: 1_700_000_000,
         subject: "Add graph",
         decorations: "HEAD -> main, origin/main",
