@@ -623,7 +623,7 @@ visible anywhere in the panel.
   fetched lazily on hover instead of travelling with every history page, so
   verbose squash-merge messages do not bloat refreshes, and it is capped at
   16 Ki characters with an ellipsis marker beyond that.
-- Hovering a history row for two seconds opens a preview at the right side
+- Hovering a history row for one second opens a preview at the right side
   of the panel, aligned with the row and clamped to the viewport. It shows
   the full subject, author, relative and exact dates, the full hash, parents,
   and branch/tag pills, followed by the body rendered with the host's
@@ -638,6 +638,16 @@ visible anywhere in the panel.
 - Keyboard and click behaviour is unchanged: expanding a commit still shows
   the detail card with files, diffs, and actions.
 
+## Hover preview timing and native tooltip — 2026-12-11
+
+- The preview delay is now one second instead of two, so the preview feels
+  responsive without appearing for commits the pointer merely passes over.
+- Removed the native `title` tooltips from the subject line and the relative
+  date label in each row: the browser's own tooltip appeared before the
+  preview and duplicated its content. The preview is now the only hover
+  surface for a row; the HEAD and merge badges keep their explanatory
+  titles.
+
 ## Current status against the original brief
 
 | Original feature | Status |
@@ -650,7 +660,7 @@ visible anywhere in the panel.
 | Tags | Done: badges on commits, annotated tags peeled to their commit |
 | Commit selection details | Done: metadata, tags, containing branches, changed files and stats, per-file diffs, and a whole-commit patch view |
 | Commit age in history rows | Done: relative label (minutes/hours ago, yesterday, 2–3 days ago) with a plain date for older commits; exact date/time on hover and in the detail card |
-| Commit hover preview | Done: two-second hover opens a side preview with the full message (Markdown body fetched lazily via `commitBody`, capped at 16 Ki characters), metadata, and copy-hash / copy-message actions |
+| Commit hover preview | Done: one-second hover opens a side preview with the full message (Markdown body fetched lazily via `commitBody`, capped at 16 Ki characters), metadata, and copy-hash / copy-message actions |
 | File diffs with syntax highlighting | Done: unified diff viewer with line colors and per-line syntax highlighting for common languages |
 | Search by message or hash | Done: full history, server-side, combines with branch filter |
 | Filter by branch | Done: local and remote branches |

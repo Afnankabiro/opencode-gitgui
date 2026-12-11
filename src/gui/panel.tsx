@@ -32,7 +32,7 @@ const PAGE_SIZE = 100
 const MIN_SEARCH_LENGTH = 2
 const SEARCH_DEBOUNCE_MS = 300
 const ROW_HEIGHT = 50
-const PREVIEW_DELAY_MS = 2_000
+const PREVIEW_DELAY_MS = 1_000
 const LANE_WIDTH = 14
 const FILE_STATUS_LABELS: Record<GitFileStatus, string> = {
   added: "A",
@@ -1306,7 +1306,6 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                         }}
                       >
                         <span
-                          title={commit.subject}
                           style={{ "font-size": "11px", "font-weight": 550, "text-overflow": "ellipsis", "white-space": "nowrap", overflow: "hidden" }}
                         >
                           {commit.subject || ctx.t("panel.noSubject")}
@@ -1345,10 +1344,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                             </span>
                           </Show>
                           <span style={{ opacity: 0.62, "text-overflow": "ellipsis", overflow: "hidden" }}>{commit.author}</span>
-                          <span
-                            title={commitDate(commit.timestamp)}
-                            style={{ opacity: 0.62, "flex-shrink": 0 }}
-                          >
+                          <span style={{ opacity: 0.62, "flex-shrink": 0 }}>
                             {formatCommitDateLabel(commit.timestamp, now())}
                           </span>
                           <For each={branchesByHash().get(commit.hash) ?? []}>
