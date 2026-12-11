@@ -623,8 +623,8 @@ visible anywhere in the panel.
   fetched lazily on hover instead of travelling with every history page, so
   verbose squash-merge messages do not bloat refreshes, and it is capped at
   16 Ki characters with an ellipsis marker beyond that.
-- Hovering a history row for one second opens a preview at the right side
-  of the panel, aligned with the row and clamped to the viewport. It shows
+- Hovering a history row for one second opens a preview beside the panel,
+  aligned with the row and clamped to the viewport. It shows
   the full subject, author, relative and exact dates, the full hash, parents,
   and branch/tag pills, followed by the body rendered with the host's
   Markdown component (headings, lists, links, highlighted code) — so no
@@ -670,6 +670,16 @@ graph to search for them.
   nested link would fight the expand-on-click behaviour.
 - New unit tests cover the noreply forms, case handling, bare user IDs,
   lookalike domains, and invalid usernames.
+
+## Preview placement beside the panel — 2026-12-11
+
+- The hover preview now appears in the main session area to the left of the
+  side panel instead of covering the history rows. Its position and width
+  (up to 440 px) are computed from the panel's measured left edge when the
+  preview opens; on narrow windows with no room beside the panel it falls
+  back to the previous placement inside the panel's right edge.
+- The pointer grace period before a preview closes grew from 250 ms to
+  400 ms, since the pointer now crosses the panel edge to reach it.
 
 ## Current status against the original brief
 

@@ -316,6 +316,8 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   const [now, setNow] = createSignal(Date.now())
   const [preview, setPreview] = createSignal<GitCommit | null>(null)
   const [previewTop, setPreviewTop] = createSignal(8)
+  const [previewLeft, setPreviewLeft] = createSignal(8)
+  const [previewWidth, setPreviewWidth] = createSignal(340)
   const [previewBody, setPreviewBody] = createSignal("")
   const [previewLoading, setPreviewLoading] = createSignal(false)
   const [previewError, setPreviewError] = createSignal("")
@@ -326,6 +328,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   let diffRequest = 0
   let patchRequest = 0
   let detailObserver: ResizeObserver | undefined
+  let panelEl: HTMLDivElement | undefined
   let previewTimer: ReturnType<typeof setTimeout> | undefined
   let previewHideTimer: ReturnType<typeof setTimeout> | undefined
   let previewRequest = 0
@@ -958,6 +961,19 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
     setCopied(null)
     setPreviewError("")
     setPreviewTop(Math.max(8, Math.min(top, window.innerHeight - 488)))
+    // Prefer the space beside the panel (over the main session area) so the
+    // preview does not cover the history rows it describes; fall back to the
+    // panel's right edge when the window is too narrow for that.
+    const panelLeft = panelEl?.getBoundingClientRect().left ?? window.innerWidth
+    const besideWidth = Math.min(440, panelLeft - 20)
+    if (besideWidth >= 300) {
+      setPreviewWidth(besideWidth)
+      setPreviewLeft(panelLeft - besideWidth - 12)
+    } else {
+      const width = Math.min(340, window.innerWidth - 24)
+      setPreviewWidth(width)
+      setPreviewLeft(window.innerWidth - width - 12)
+    }
     setPreview(commit)
     setPreviewBody("")
     setPreviewLoading(true)
@@ -978,11 +994,12 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
 
   function leaveCommit() {
     clearTimeout(previewTimer)
-    // Grace period so the pointer can travel from the row onto the popup.
+    // Grace period so the pointer can travel from the row (across the panel
+    // edge) onto the popup beside the panel.
     if (preview()) {
       previewHideTimer = setTimeout(() => {
         if (!pointerOnPreview) hidePreview()
-      }, 250)
+      }, 400)
     }
   }
 
@@ -1024,6 +1041,9 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
 
   return (
     <div
+      ref={(el) => {
+        panelEl = el
+      }}
       onScroll={() => hidePreview()}
       style={{
         display: "flex",
@@ -1689,10 +1709,10 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
             }}
             style={{
               position: "fixed",
-              right: "12px",
+              left: `${previewLeft()}px`,
               top: `${previewTop()}px`,
               "z-index": 50,
-              width: "min(340px, calc(100vw - 24px))",
+              width: `${previewWidth()}px`,
               "max-height": "min(70vh, 480px)",
               display: "flex",
               "flex-direction": "column",
