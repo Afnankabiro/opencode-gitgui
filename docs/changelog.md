@@ -681,6 +681,16 @@ graph to search for them.
 - The pointer grace period before a preview closes grew from 250 ms to
   400 ms, since the pointer now crosses the panel edge to reach it.
 
+## Preview rendering through a portal — 2026-12-11
+
+- The beside-the-panel placement measured with viewport coordinates did not
+  appear in the real Desktop app: the panel lives inside transformed,
+  clipping ancestors, so a `fixed` element there is positioned and clipped
+  relative to the panel rather than the window. The preview now renders
+  through Solid's `Portal` on `document.body` (one of the modules the app
+  provides to GUI plugins), where the measured viewport coordinates apply
+  as intended and the panel cannot clip it.
+
 ## Current status against the original brief
 
 | Original feature | Status |

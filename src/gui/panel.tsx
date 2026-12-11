@@ -1,6 +1,7 @@
 import type { MountedSession, UiMenuEntry } from "@opencode/plugin/gui"
 import { usePlugin } from "@opencode/plugin/gui"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { Portal } from "solid-js/web"
 import type {
   ControllableOperation,
   GitOperation,
@@ -963,7 +964,9 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
     setPreviewTop(Math.max(8, Math.min(top, window.innerHeight - 488)))
     // Prefer the space beside the panel (over the main session area) so the
     // preview does not cover the history rows it describes; fall back to the
-    // panel's right edge when the window is too narrow for that.
+    // panel's right edge when the window is too narrow for that. The preview
+    // renders through a Portal on document.body, so these viewport
+    // coordinates are not offset or clipped by panel ancestors.
     const panelLeft = panelEl?.getBoundingClientRect().left ?? window.innerWidth
     const besideWidth = Math.min(440, panelLeft - 20)
     if (besideWidth >= 300) {
@@ -1696,6 +1699,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
 
       <Show when={preview()}>
         {(previewed) => (
+          <Portal>
           <div
             role="dialog"
             aria-label={ctx.t("panel.commitPreview")}
@@ -1835,6 +1839,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
               </Show>
             </div>
           </div>
+          </Portal>
         )}
       </Show>
     </div>
