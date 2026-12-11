@@ -13,6 +13,7 @@ import { edgePath } from "../graph/render"
 import { GitGraphRpc } from "../rpc"
 import { combineBranchRefs, countLogicalBranches, type BranchLabel } from "../shared/branches"
 import { BranchPill } from "./branch-pill"
+import { formatCommitDateLabel } from "./commit-date"
 import { TagPill } from "./tag-pill"
 import type { DiffLineKind, HighlightedLine, TokenKind } from "./highlight"
 import { highlightPatch } from "./highlight"
@@ -284,12 +285,16 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   const [patchError, setPatchError] = createSignal("")
   const [detailHeight, setDetailHeight] = createSignal(0)
   const [error, setError] = createSignal("")
+  // Re-rendered once a minute so relative commit ages do not go stale while
+  // the panel stays open.
+  const [now, setNow] = createSignal(Date.now())
   let generation = 0
   let branchRequest = 0
   let filesRequest = 0
   let diffRequest = 0
   let patchRequest = 0
   let detailObserver: ResizeObserver | undefined
+  const ageTimer = setInterval(() => setNow(Date.now()), 60_000)
 
   const graph = createMemo(() => layoutGraph(commits()))
   const laneCount = createMemo(() => Math.max(1, ...graph().map((row) => row.lane + 1)))
@@ -385,6 +390,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   }
 
   onCleanup(() => detailObserver?.disconnect())
+  onCleanup(() => clearInterval(ageTimer))
 
   async function refresh(directory: string) {
     const request = ++generation
@@ -1250,6 +1256,12 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                             </span>
                           </Show>
                           <span style={{ opacity: 0.62, "text-overflow": "ellipsis", overflow: "hidden" }}>{commit.author}</span>
+                          <span
+                            title={commitDate(commit.timestamp)}
+                            style={{ opacity: 0.62, "flex-shrink": 0 }}
+                          >
+                            {formatCommitDateLabel(commit.timestamp, now())}
+                          </span>
                           <For each={branchesByHash().get(commit.hash) ?? []}>
                             {(branch) => (
                               <BranchPill

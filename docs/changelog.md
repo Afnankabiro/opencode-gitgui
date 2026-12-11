@@ -585,6 +585,31 @@ byte-for-byte the same apart from the dependency range.
   lockfile, and plugin version reported through the `ping` RPC.
 - No user-facing behavior or API changed.
 
+## Relative commit ages in the history rows — 2026-12-11
+
+Goal: show when a commit was made directly in the history list, without
+expanding the commit first. Until now the exact author date was only visible
+in the detail card.
+
+- New `formatCommitDateLabel` in `src/gui/commit-date.ts`, a pure function of
+  the author timestamp the panel already receives, so no RPC or Git changes
+  were needed. Recent commits are relative: "just now", then minutes
+  (`5m ago`) and hours (`2h ago`) for the first 24 hours, then "Yesterday"
+  and "2 days ago" / "3 days ago" by calendar day, and a plain date such as
+  "Dec 7, 2026" for anything older. A commit a few minutes old across
+  midnight still reads as minutes ago, while small future timestamps from
+  clock skew read as "just now" and larger ones fall back to the plain date.
+- Each history row now shows the label after the author, before the branch
+  and tag pills, and keeps its space when the author name truncates. The
+  exact date and time remain on hover (and in the detail card, unchanged).
+- The panel refreshes the labels once a minute so they do not go stale while
+  it stays open.
+- New unit tests cover the minute/hour, yesterday, 2–3 days ago, plain-date,
+  midnight, future-skew, and invalid-timestamp cases.
+
+No API, security, or limit changes: the label is derived in the GUI from the
+timestamp already returned by `readHistory`.
+
 ## Current status against the original brief
 
 | Original feature | Status |
@@ -596,6 +621,7 @@ byte-for-byte the same apart from the dependency range.
 | Merge and parent-child relationships | Done |
 | Tags | Done: badges on commits, annotated tags peeled to their commit |
 | Commit selection details | Done: metadata, tags, containing branches, changed files and stats, per-file diffs, and a whole-commit patch view |
+| Commit age in history rows | Done: relative label (minutes/hours ago, yesterday, 2–3 days ago) with a plain date for older commits; exact date/time on hover and in the detail card |
 | File diffs with syntax highlighting | Done: unified diff viewer with line colors and per-line syntax highlighting for common languages |
 | Search by message or hash | Done: full history, server-side, combines with branch filter |
 | Filter by branch | Done: local and remote branches |
