@@ -610,6 +610,34 @@ in the detail card.
 No API, security, or limit changes: the label is derived in the GUI from the
 timestamp already returned by `readHistory`.
 
+## Hover preview with the full commit message — 2026-12-11
+
+Goal: read a commit's full title and description without expanding it, since
+long subjects truncate in the narrow history rows and the body was not
+visible anywhere in the panel.
+
+- New `commitBody` RPC method backed by `readCommitBody`: it returns the
+  message body after the subject line via `git show -s --format=%b` with the
+  usual validated hash and separated arguments, so no new Git surface is
+  exposed (the abbreviated-hash rejection is covered by a test). The body is
+  fetched lazily on hover instead of travelling with every history page, so
+  verbose squash-merge messages do not bloat refreshes, and it is capped at
+  16 Ki characters with an ellipsis marker beyond that.
+- Hovering a history row for two seconds opens a preview at the right side
+  of the panel, aligned with the row and clamped to the viewport. It shows
+  the full subject, author, relative and exact dates, the full hash, parents,
+  and branch/tag pills, followed by the body rendered with the host's
+  Markdown component (headings, lists, links, highlighted code) — so no
+  Markdown parser or HTML handling is added to the plugin.
+- The preview offers copy actions through the host clipboard API: copy the
+  full hash, or copy the whole message (subject plus body). Each button
+  confirms with a temporary "Copied" label, and failures surface as an error
+  in the preview. Moving the pointer onto the preview keeps it open; leaving
+  both the row and the preview, scrolling the panel, clicking a row, or
+  refreshing closes it.
+- Keyboard and click behaviour is unchanged: expanding a commit still shows
+  the detail card with files, diffs, and actions.
+
 ## Current status against the original brief
 
 | Original feature | Status |
@@ -622,6 +650,7 @@ timestamp already returned by `readHistory`.
 | Tags | Done: badges on commits, annotated tags peeled to their commit |
 | Commit selection details | Done: metadata, tags, containing branches, changed files and stats, per-file diffs, and a whole-commit patch view |
 | Commit age in history rows | Done: relative label (minutes/hours ago, yesterday, 2–3 days ago) with a plain date for older commits; exact date/time on hover and in the detail card |
+| Commit hover preview | Done: two-second hover opens a side preview with the full message (Markdown body fetched lazily via `commitBody`, capped at 16 Ki characters), metadata, and copy-hash / copy-message actions |
 | File diffs with syntax highlighting | Done: unified diff viewer with line colors and per-line syntax highlighting for common languages |
 | Search by message or hash | Done: full history, server-side, combines with branch filter |
 | Filter by branch | Done: local and remote branches |

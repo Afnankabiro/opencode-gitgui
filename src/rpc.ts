@@ -156,6 +156,10 @@ export const GitGraphRpc = Rpc.define({
       input: Schema.toStandardSchemaV1(ActionInput),
       output: Schema.toStandardSchemaV1(FileDiff),
     },
+    commitBody: {
+      input: Schema.toStandardSchemaV1(ActionInput),
+      output: Schema.toStandardSchemaV1(Schema.Struct({ body: Schema.String })),
+    },
     status: {
       input: Schema.toStandardSchemaV1(RepositoryInput),
       output: Schema.toStandardSchemaV1(Status),

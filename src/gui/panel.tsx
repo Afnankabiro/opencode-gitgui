@@ -32,6 +32,7 @@ const PAGE_SIZE = 100
 const MIN_SEARCH_LENGTH = 2
 const SEARCH_DEBOUNCE_MS = 300
 const ROW_HEIGHT = 50
+const PREVIEW_DELAY_MS = 2_000
 const LANE_WIDTH = 14
 const FILE_STATUS_LABELS: Record<GitFileStatus, string> = {
   added: "A",
@@ -288,12 +289,22 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   // Re-rendered once a minute so relative commit ages do not go stale while
   // the panel stays open.
   const [now, setNow] = createSignal(Date.now())
+  const [preview, setPreview] = createSignal<GitCommit | null>(null)
+  const [previewTop, setPreviewTop] = createSignal(8)
+  const [previewBody, setPreviewBody] = createSignal("")
+  const [previewLoading, setPreviewLoading] = createSignal(false)
+  const [previewError, setPreviewError] = createSignal("")
+  const [copied, setCopied] = createSignal<string | null>(null)
   let generation = 0
   let branchRequest = 0
   let filesRequest = 0
   let diffRequest = 0
   let patchRequest = 0
   let detailObserver: ResizeObserver | undefined
+  let previewTimer: ReturnType<typeof setTimeout> | undefined
+  let previewHideTimer: ReturnType<typeof setTimeout> | undefined
+  let previewRequest = 0
+  let pointerOnPreview = false
   const ageTimer = setInterval(() => setNow(Date.now()), 60_000)
 
   const graph = createMemo(() => layoutGraph(commits()))
@@ -391,6 +402,10 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
 
   onCleanup(() => detailObserver?.disconnect())
   onCleanup(() => clearInterval(ageTimer))
+  onCleanup(() => {
+    clearTimeout(previewTimer)
+    clearTimeout(previewHideTimer)
+  })
 
   async function refresh(directory: string) {
     const request = ++generation
@@ -398,6 +413,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
     setLoadingMore(false)
     setError("")
     setSelected(null)
+    hidePreview()
     try {
       const client = ctx.client.rpc(GitGraphRpc)
       const query = appliedQuery()
@@ -888,7 +904,77 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   const shortHash = (hash: string) => hash.slice(0, 7)
   const commitDate = (timestamp: number) => new Date(timestamp * 1000).toLocaleString()
 
+  function hidePreview() {
+    clearTimeout(previewTimer)
+    clearTimeout(previewHideTimer)
+    previewRequest += 1
+    pointerOnPreview = false
+    setPreview(null)
+    setPreviewBody("")
+    setPreviewError("")
+    setCopied(null)
+  }
+
+  function schedulePreview(commit: GitCommit, event: MouseEvent) {
+    clearTimeout(previewTimer)
+    clearTimeout(previewHideTimer)
+    pointerOnPreview = false
+    // A preview for a different commit goes away as soon as another row is
+    // hovered; it is replaced only after the hover delay below.
+    if (preview() && preview()?.hash !== commit.hash) hidePreview()
+    const top = (event.currentTarget as HTMLElement).getBoundingClientRect().top
+    previewTimer = setTimeout(() => {
+      void showPreview(commit, top)
+    }, PREVIEW_DELAY_MS)
+  }
+
+  async function showPreview(commit: GitCommit, top: number) {
+    const request = ++previewRequest
+    setCopied(null)
+    setPreviewError("")
+    setPreviewTop(Math.max(8, Math.min(top, window.innerHeight - 488)))
+    setPreview(commit)
+    setPreviewBody("")
+    setPreviewLoading(true)
+    try {
+      const result = await ctx.client.rpc(GitGraphRpc).commitBody({
+        directory: props.session.directory,
+        hash: commit.hash,
+      })
+      if (request === previewRequest) setPreviewBody(result.body)
+    } catch (cause) {
+      if (request === previewRequest) {
+        setPreviewError(cause instanceof Error ? cause.message : String(cause))
+      }
+    } finally {
+      if (request === previewRequest) setPreviewLoading(false)
+    }
+  }
+
+  function leaveCommit() {
+    clearTimeout(previewTimer)
+    // Grace period so the pointer can travel from the row onto the popup.
+    if (preview()) {
+      previewHideTimer = setTimeout(() => {
+        if (!pointerOnPreview) hidePreview()
+      }, 250)
+    }
+  }
+
+  async function copyText(kind: string, text: string) {
+    try {
+      await ctx.system.copy(text)
+      setCopied(kind)
+      setTimeout(() => {
+        if (copied() === kind) setCopied(null)
+      }, 2_000)
+    } catch {
+      setPreviewError(ctx.t("panel.copyFailed"))
+    }
+  }
+
   function activateCommit(commit: GitCommit) {
+    hidePreview()
     setSelected((current) => (current === commit.hash ? null : commit.hash))
   }
 
@@ -913,6 +999,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
 
   return (
     <div
+      onScroll={() => hidePreview()}
       style={{
         display: "flex",
         "flex-direction": "column",
@@ -1203,6 +1290,8 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                         aria-pressed={active()}
                         onClick={() => activateCommit(commit)}
                         onKeyDown={(event) => onCommitKeyDown(event, commit)}
+                        onMouseEnter={(event) => schedulePreview(commit, event)}
+                        onMouseLeave={() => leaveCommit()}
                         style={{
                           display: "flex",
                           "flex-direction": "column",
@@ -1549,6 +1638,138 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
             </ctx.ui.Button>
           </Show>
         </Show>
+      </Show>
+
+      <Show when={preview()}>
+        {(previewed) => (
+          <div
+            role="dialog"
+            aria-label={ctx.t("panel.commitPreview")}
+            onMouseEnter={() => {
+              pointerOnPreview = true
+              clearTimeout(previewHideTimer)
+            }}
+            onMouseLeave={() => {
+              pointerOnPreview = false
+              hidePreview()
+            }}
+            style={{
+              position: "fixed",
+              right: "12px",
+              top: `${previewTop()}px`,
+              "z-index": 50,
+              width: "min(340px, calc(100vw - 24px))",
+              "max-height": "min(70vh, 480px)",
+              display: "flex",
+              "flex-direction": "column",
+              gap: "8px",
+              padding: "12px",
+              "border-radius": "6px",
+              border: "1px solid rgba(127, 127, 127, 0.35)",
+              "background-color": "rgba(30, 30, 35, 0.97)",
+              "box-shadow": "0 8px 32px rgba(0, 0, 0, 0.45)",
+              "font-size": "11px",
+              "line-height": 1.5,
+            }}
+          >
+            <div style={{ display: "flex", "align-items": "center", gap: "6px" }}>
+              <span style={{ flex: 1, opacity: 0.65 }}>{ctx.t("panel.commitPreview")}</span>
+              <button
+                type="button"
+                onClick={() => hidePreview()}
+                style={{
+                  padding: 0,
+                  border: "none",
+                  background: "none",
+                  color: "inherit",
+                  cursor: "pointer",
+                  "font-size": "11px",
+                  opacity: 0.7,
+                }}
+              >
+                {ctx.t("panel.closeDiff")}
+              </button>
+            </div>
+            <strong style={{ "font-size": "13px", "line-height": 1.4, "overflow-wrap": "anywhere" }}>
+              {previewed().subject || ctx.t("panel.noSubject")}
+            </strong>
+            <span style={{ opacity: 0.75 }}>
+              {previewed().author} · {formatCommitDateLabel(previewed().timestamp, now())} ·{" "}
+              {commitDate(previewed().timestamp)}
+            </span>
+            <code style={{ "word-break": "break-all", opacity: 0.8 }}>{previewed().hash}</code>
+            <Show when={previewed().parents.length > 0}>
+              <span style={{ opacity: 0.75 }}>
+                {ctx.t("panel.parents")} {previewed().parents.map(shortHash).join(", ")}
+              </span>
+            </Show>
+            <Show
+              when={
+                (branchesByHash().get(previewed().hash) ?? []).length > 0 ||
+                (tagsByHash().get(previewed().hash) ?? []).length > 0
+              }
+            >
+              <div style={{ display: "flex", "align-items": "center", gap: "5px", "flex-wrap": "wrap" }}>
+                <For each={branchesByHash().get(previewed().hash) ?? []}>
+                  {(branch) => (
+                    <BranchPill
+                      name={branch.name}
+                      remotes={branch.remotes}
+                      color={colorForBranch(branch)}
+                      current={branch.current}
+                      compact
+                    />
+                  )}
+                </For>
+                <For each={tagsByHash().get(previewed().hash) ?? []}>
+                  {(tag) => <TagPill name={tag.name} hash={tag.hash} compact />}
+                </For>
+              </div>
+            </Show>
+            <div style={{ display: "flex", gap: "6px", "flex-wrap": "wrap" }}>
+              <ctx.ui.Button
+                size="small"
+                icon="copy"
+                onClick={() => void copyText("hash", previewed().hash)}
+              >
+                {copied() === "hash" ? ctx.t("panel.copied") : ctx.t("panel.copyHash")}
+              </ctx.ui.Button>
+              <ctx.ui.Button
+                size="small"
+                icon="copy"
+                onClick={() =>
+                  void copyText(
+                    "message",
+                    previewBody()
+                      ? `${previewed().subject}\n\n${previewBody()}`
+                      : previewed().subject,
+                  )
+                }
+              >
+                {copied() === "message" ? ctx.t("panel.copied") : ctx.t("panel.copyMessage")}
+              </ctx.ui.Button>
+            </div>
+            <Show when={previewError()}>
+              <span role="alert" style={{ color: "#da1e28" }}>
+                {previewError()}
+              </span>
+            </Show>
+            <span style={{ opacity: 0.65 }}>{ctx.t("panel.description")}</span>
+            <div style={{ overflow: "auto", "min-height": 0 }}>
+              <Show
+                when={!previewLoading()}
+                fallback={<span style={{ opacity: 0.65 }}>{ctx.t("panel.loadingBody")}</span>}
+              >
+                <Show
+                  when={previewBody()}
+                  fallback={<span style={{ opacity: 0.65 }}>{ctx.t("panel.noDescription")}</span>}
+                >
+                  <ctx.ui.Markdown text={previewBody()} />
+                </Show>
+              </Show>
+            </div>
+          </div>
+        )}
       </Show>
     </div>
   )
