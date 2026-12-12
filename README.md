@@ -21,7 +21,8 @@ diffs, and run common Git actions from **OpenCode Desktop**.
 - Open the author's (or committer's) GitHub profile from the preview or
   detail card when their commit email is a GitHub noreply address.
 - View syntax-highlighted diffs for common programming languages.
-- Check working-tree status and recover from cherry-pick or revert conflicts.
+- Check working-tree status, see staged, unstaged, conflicted, and untracked
+  files, and recover from cherry-pick or revert conflicts.
 - Refresh repository data or fetch all configured remotes.
 - Check out branches or commits; cherry-pick, revert, reset, push, and pull.
 

@@ -53,6 +53,13 @@ const FileDiff = Schema.Struct({
   truncated: Schema.Boolean,
 })
 
+const StatusFile = Schema.Struct({
+  path: Schema.String,
+  previousPath: Schema.NullOr(Schema.String),
+  indexStatus: Schema.String,
+  worktreeStatus: Schema.String,
+})
+
 const Status = Schema.Struct({
   clean: Schema.Boolean,
   branch: Schema.NullOr(Schema.String),
@@ -64,6 +71,7 @@ const Status = Schema.Struct({
   inProgress: Schema.NullOr(
     Schema.Literals(["merge", "cherry-pick", "revert", "rebase"]),
   ),
+  files: Schema.Array(StatusFile),
 })
 
 const ActionInput = Schema.Struct({

@@ -6,6 +6,7 @@ import type {
   ControllableOperation,
   GitOperation,
   GitStatus,
+  GitStatusFile,
   ResetMode,
 } from "../git/actions"
 import type { GitBranch, GitCommit, GitFileChange, GitFileStatus, GitTag } from "../git/reader"
@@ -68,6 +69,49 @@ const RESET_DESCRIPTION_KEYS: Record<ResetMode, string> = {
 /** Whether the in-progress operation is one this panel can abort or continue. */
 function isControllable(operation: GitOperation): operation is ControllableOperation {
   return operation === "cherry-pick" || operation === "revert"
+}
+
+const STATUS_CODE_COLORS: Record<string, string> = {
+  A: "#42be65",
+  M: "#78a9ff",
+  D: "#da1e28",
+  R: "#be95ff",
+  C: "#33b1ff",
+  T: "#f1c21b",
+  U: "#da1e28",
+  "?": "#8d8d8d",
+  "!": "#da1e28",
+}
+
+/** Mirror of the server-side unmerged check for one status entry. */
+function isConflictedStatus(file: GitStatusFile): boolean {
+  return (
+    file.indexStatus === "U" ||
+    file.worktreeStatus === "U" ||
+    (file.indexStatus === "A" && file.worktreeStatus === "A") ||
+    (file.indexStatus === "D" && file.worktreeStatus === "D")
+  )
+}
+
+function statusBadge(code: string, label: string) {
+  return (
+    <span
+      title={label}
+      style={{
+        color: STATUS_CODE_COLORS[code] ?? "#8d8d8d",
+        "background-color": "rgba(127, 127, 127, 0.18)",
+        "border-radius": "3px",
+        padding: "0 4px",
+        "min-width": "14px",
+        "text-align": "center",
+        "font-size": "9px",
+        "font-weight": 700,
+        "line-height": "14px",
+      }}
+    >
+      {code}
+    </span>
+  )
 }
 const TOKEN_COLORS: Record<TokenKind, string | undefined> = {
   plain: undefined,
@@ -1185,6 +1229,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
           </div>
           <Show when={status()}>
             {(current) => (
+              <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
               <div style={{ display: "flex", gap: "6px", "font-size": "11px", opacity: 0.8 }}>
                 <span style={{ color: current().conflicted > 0 ? "#da1e28" : undefined }}>
                   {current().clean
@@ -1225,6 +1270,65 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                     </>
                   )}
                 </Show>
+              </div>
+              <Show when={current().files.length > 0}>
+                <div
+                  style={{
+                    display: "flex",
+                    "flex-direction": "column",
+                    gap: "3px",
+                    "max-height": "180px",
+                    overflow: "auto",
+                    padding: "6px",
+                    "border-radius": "4px",
+                    border: "1px solid rgba(127, 127, 127, 0.25)",
+                    "font-size": "11px",
+                  }}
+                >
+                  <For each={current().files}>
+                    {(file) => (
+                      <div
+                        title={file.previousPath ? `${file.previousPath} → ${file.path}` : file.path}
+                        style={{ display: "flex", "align-items": "center", gap: "6px", "min-width": 0 }}
+                      >
+                        <span style={{ display: "flex", gap: "2px", "flex-shrink": 0 }}>
+                          <Show
+                            when={isConflictedStatus(file)}
+                            fallback={
+                              file.indexStatus === "?" && file.worktreeStatus === "?" ? (
+                                statusBadge("?", ctx.t("panel.untracked"))
+                              ) : (
+                                <>
+                                  <Show when={file.indexStatus}>
+                                    {(code) => statusBadge(code(), `${ctx.t("panel.staged")}: ${code()}`)}
+                                  </Show>
+                                  <Show when={file.worktreeStatus}>
+                                    {(code) => statusBadge(code(), `${ctx.t("panel.unstaged")}: ${code()}`)}
+                                  </Show>
+                                </>
+                              )
+                            }
+                          >
+                            {statusBadge("!", ctx.t("panel.conflicted"))}
+                          </Show>
+                        </span>
+                        <span
+                          style={{
+                            "text-overflow": "ellipsis",
+                            "white-space": "nowrap",
+                            overflow: "hidden",
+                          }}
+                        >
+                          {file.previousPath ? `${file.previousPath} → ${file.path}` : file.path}
+                        </span>
+                      </div>
+                    )}
+                  </For>
+                  <Show when={current().files.length >= 500}>
+                    <span style={{ opacity: 0.65 }}>{ctx.t("panel.statusFilesTruncated")}</span>
+                  </Show>
+                </div>
+              </Show>
               </div>
             )}
           </Show>

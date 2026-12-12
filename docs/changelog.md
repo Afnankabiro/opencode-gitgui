@@ -704,6 +704,26 @@ graph to search for them.
   this lookup is reported inside its own section and does not block the
   rest of the preview.
 
+## Working-tree files in the panel — 2026-12-12
+
+Goal: show which files are uncommitted, not just how many — the panel
+previously reported only a count, forcing a trip to a terminal or another
+tool to see what was actually dirty.
+
+- `readStatus` now also returns the parsed `git status --porcelain=v1 -z`
+  entries: path, rename/copy source, and the single-letter index and
+  worktree codes. The existing count parser is reimplemented on top of the
+  entry parser so counts and list cannot disagree. The list is capped at
+  500 files (counts stay exact); no new Git commands are run.
+- Internal RPC change: the `Status` record gains a `files` array of
+  `StatusFile` entries (paths and codes only — still no file contents).
+- The panel lists the files under the working-tree summary in a bounded,
+  scrollable box: rename sources shown as `old → new`, a `!` badge for
+  conflicts, `?` for untracked, and one badge per staged/unstaged code
+  (hovering a badge says which side it belongs to). The list refreshes with
+  the rest of the status data after Git actions. Entries are display-only
+  for now; the existing per-commit diff views are unchanged.
+
 ## Current status against the original brief
 
 | Original feature | Status |
@@ -718,6 +738,7 @@ graph to search for them.
 | Commit age in history rows | Done: relative label (minutes/hours ago, yesterday, 2–3 days ago) with a plain date for older commits; exact date/time on hover and in the detail card |
 | Commit hover preview | Done: one-second hover opens a side preview with the full message (Markdown body fetched lazily via `commitBody`, capped at 16 Ki characters), metadata, containing branches, and copy-hash / copy-message actions |
 | GitHub profile links | Done: author/committer link to `github.com/<username>` when their commit email is a `users.noreply.github.com` address; plain text otherwise |
+| Working-tree file list | Done: panel lists staged, unstaged, conflicted, and untracked files (first 500) with per-side status badges under the working-tree summary |
 | File diffs with syntax highlighting | Done: unified diff viewer with line colors and per-line syntax highlighting for common languages |
 | Search by message or hash | Done: full history, server-side, combines with branch filter |
 | Filter by branch | Done: local and remote branches |
