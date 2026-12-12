@@ -322,6 +322,9 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   const [previewBody, setPreviewBody] = createSignal("")
   const [previewLoading, setPreviewLoading] = createSignal(false)
   const [previewError, setPreviewError] = createSignal("")
+  const [previewBranches, setPreviewBranches] = createSignal<GitBranch[]>([])
+  const [previewBranchesLoading, setPreviewBranchesLoading] = createSignal(false)
+  const [previewBranchesError, setPreviewBranchesError] = createSignal("")
   const [copied, setCopied] = createSignal<string | null>(null)
   let generation = 0
   let branchRequest = 0
@@ -341,6 +344,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   const graphWidth = createMemo(() => 16 + laneCount() * LANE_WIDTH)
   const branchLabels = createMemo(() => combineBranchRefs(branches()))
   const containingBranchLabels = createMemo(() => combineBranchRefs(containingBranches()))
+  const previewBranchLabels = createMemo(() => combineBranchRefs(previewBranches()))
   const branchColors = createMemo(() => branchColorMap(branchLabels().map((branch) => branch.name)))
   const branchesByHash = createMemo(() => {
     const groups = new Map<string, BranchLabel[]>()
@@ -941,6 +945,8 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
     setPreview(null)
     setPreviewBody("")
     setPreviewError("")
+    setPreviewBranches([])
+    setPreviewBranchesError("")
     setCopied(null)
   }
 
@@ -980,6 +986,25 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
     setPreview(commit)
     setPreviewBody("")
     setPreviewLoading(true)
+    setPreviewBranches([])
+    setPreviewBranchesError("")
+    setPreviewBranchesLoading(true)
+    // Fetched in parallel with the body below, with the same request guard,
+    // so a preview that is hidden or replaced mid-flight cannot be updated
+    // by the stale response.
+    void ctx.client.rpc(GitGraphRpc)
+      .branchesContaining({ directory: props.session.directory, hash: commit.hash })
+      .then((result) => {
+        if (request === previewRequest) setPreviewBranches([...result.branches])
+      })
+      .catch((cause: unknown) => {
+        if (request === previewRequest) {
+          setPreviewBranchesError(cause instanceof Error ? cause.message : String(cause))
+        }
+      })
+      .finally(() => {
+        if (request === previewRequest) setPreviewBranchesLoading(false)
+      })
     try {
       const result = await ctx.client.rpc(GitGraphRpc).commitBody({
         directory: props.session.directory,
@@ -1795,6 +1820,35 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                   {(tag) => <TagPill name={tag.name} hash={tag.hash} compact />}
                 </For>
               </div>
+            </Show>
+            <span style={{ opacity: 0.65 }}>{ctx.t("panel.containingBranches")}</span>
+            <Show
+              when={!previewBranchesLoading()}
+              fallback={<span style={{ opacity: 0.65 }}>{ctx.t("panel.checkingBranches")}</span>}
+            >
+              <Show
+                when={!previewBranchesError()}
+                fallback={<span role="alert" style={{ color: "#da1e28" }}>{previewBranchesError()}</span>}
+              >
+                <Show
+                  when={previewBranchLabels().length > 0}
+                  fallback={<span style={{ opacity: 0.65 }}>{ctx.t("panel.noContainingBranches")}</span>}
+                >
+                  <div style={{ display: "flex", "align-items": "center", gap: "5px", "flex-wrap": "wrap" }}>
+                    <For each={previewBranchLabels()}>
+                      {(branch) => (
+                        <BranchPill
+                          name={branch.name}
+                          remotes={branch.remotes}
+                          color={colorForBranch(branch)}
+                          current={branch.current}
+                          compact
+                        />
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </Show>
             </Show>
             <div style={{ display: "flex", gap: "6px", "flex-wrap": "wrap" }}>
               <ctx.ui.Button

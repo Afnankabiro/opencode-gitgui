@@ -691,6 +691,19 @@ graph to search for them.
   provides to GUI plugins), where the measured viewport coordinates apply
   as intended and the panel cannot clip it.
 
+## Containing branches in the hover preview — 2026-12-12
+
+- The hover preview now also lists the current branches containing the
+  commit, under the same heading the detail card uses. Until now the
+  preview only showed branch (and tag) pills for refs pointing exactly at
+  the commit, so most commits — non-tip history — showed no branch
+  information at all.
+- The lookup reuses the existing `branchesContaining` RPC that the detail
+  card already uses, fetched in parallel with the message body when the
+  preview opens and guarded by the preview's request counter. A failure in
+  this lookup is reported inside its own section and does not block the
+  rest of the preview.
+
 ## Current status against the original brief
 
 | Original feature | Status |
@@ -703,7 +716,7 @@ graph to search for them.
 | Tags | Done: badges on commits, annotated tags peeled to their commit |
 | Commit selection details | Done: metadata, tags, containing branches, changed files and stats, per-file diffs, and a whole-commit patch view |
 | Commit age in history rows | Done: relative label (minutes/hours ago, yesterday, 2–3 days ago) with a plain date for older commits; exact date/time on hover and in the detail card |
-| Commit hover preview | Done: one-second hover opens a side preview with the full message (Markdown body fetched lazily via `commitBody`, capped at 16 Ki characters), metadata, and copy-hash / copy-message actions |
+| Commit hover preview | Done: one-second hover opens a side preview with the full message (Markdown body fetched lazily via `commitBody`, capped at 16 Ki characters), metadata, containing branches, and copy-hash / copy-message actions |
 | GitHub profile links | Done: author/committer link to `github.com/<username>` when their commit email is a `users.noreply.github.com` address; plain text otherwise |
 | File diffs with syntax highlighting | Done: unified diff viewer with line colors and per-line syntax highlighting for common languages |
 | Search by message or hash | Done: full history, server-side, combines with branch filter |
