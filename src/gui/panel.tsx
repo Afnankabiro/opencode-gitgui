@@ -18,6 +18,7 @@ import { combineBranchRefs, countLogicalBranches, type BranchLabel } from "../sh
 import { BranchPill } from "./branch-pill"
 import { formatCommitDateLabel } from "./commit-date"
 import { gitHubProfileUrl } from "./github-profile"
+import { issueLabelStyle } from "./label-color"
 import { TagPill } from "./tag-pill"
 import type { DiffLineKind, HighlightedLine, TokenKind } from "./highlight"
 import { highlightPatch } from "./highlight"
@@ -426,7 +427,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
     const query = issueSearch().trim().toLowerCase()
     if (!query) return issues()
     return issues().filter((issue) =>
-      [issue.title, issue.author, ...issue.labels, `#${issue.number}`]
+      [issue.title, issue.author, ...issue.labels.map((label) => label.name), `#${issue.number}`]
         .join(" ")
         .toLowerCase()
         .includes(query),
@@ -2100,12 +2101,13 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                                     style={{
                                       padding: "0 5px",
                                       "border-radius": "999px",
-                                      border: "1px solid rgba(127, 127, 127, 0.35)",
+                                      border: "1px solid",
                                       "font-size": "9px",
                                       "line-height": "14px",
+                                      ...issueLabelStyle(label.color),
                                     }}
                                   >
-                                    {label}
+                                    {label.name}
                                   </span>
                                 )}
                               </For>

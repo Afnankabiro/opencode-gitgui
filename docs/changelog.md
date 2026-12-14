@@ -755,6 +755,16 @@ used to be a static label.
   for the graph, list for Issues), matching the icons in its dropdown, so
   the active view is recognizable without opening the menu.
 
+## Issue labels in their GitHub colours — 2026-12-14
+
+- Issue labels now carry the colour GitHub assigns them (API `color` field,
+  validated to six hex digits with a gray fallback so API input is never
+  passed to CSS unvalidated), through the `Issue` RPC record.
+- Label pills in the Issues view are filled with that colour, with black or
+  white text chosen by WCAG contrast — matching how GitHub itself renders
+  labels (dark text on light colours such as `help wanted` yellow, light
+  text on dark ones such as `documentation` blue).
+
 ## Current status against the original brief
 
 | Original feature | Status |

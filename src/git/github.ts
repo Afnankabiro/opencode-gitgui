@@ -8,12 +8,18 @@ export interface GitHubRepoRef {
   readonly repo: string
 }
 
+/** One issue label; `color` is a validated `#rrggbb` value. */
+export interface GitHubIssueLabel {
+  readonly name: string
+  readonly color: string
+}
+
 export interface GitHubIssue {
   readonly number: number
   readonly title: string
   readonly url: string
   readonly author: string
-  readonly labels: readonly string[]
+  readonly labels: readonly GitHubIssueLabel[]
   /** Seconds since the epoch, like GitCommit timestamps. */
   readonly createdAt: number
   readonly updatedAt: number
@@ -128,12 +134,20 @@ export function parseGitHubIssues(payload: unknown): GitHubIssue[] {
       continue
     }
 
-    const labelNames: string[] = []
+    const parsedLabels: GitHubIssueLabel[] = []
     if (Array.isArray(labels)) {
       for (const label of labels) {
-        if (typeof label === "string" && label) labelNames.push(label)
-        else if (isRecord(label) && typeof label.name === "string" && label.name) {
-          labelNames.push(label.name)
+        // GitHub sends colours as bare 6-hex-digit strings; anything else
+        // falls back to GitHub's neutral gray so API input is never passed
+        // through to CSS unvalidated.
+        const colorOf = (value: unknown): string =>
+          typeof value === "string" && /^[0-9a-fA-F]{6}$/.test(value)
+            ? `#${value.toLowerCase()}`
+            : "#6e7681"
+        if (typeof label === "string" && label) {
+          parsedLabels.push({ name: label, color: "#6e7681" })
+        } else if (isRecord(label) && typeof label.name === "string" && label.name) {
+          parsedLabels.push({ name: label.name, color: colorOf(label.color) })
         }
       }
     }
@@ -143,7 +157,7 @@ export function parseGitHubIssues(payload: unknown): GitHubIssue[] {
       title,
       url,
       author: user.login,
-      labels: labelNames,
+      labels: parsedLabels,
       createdAt: Math.floor(createdAt / 1000),
       updatedAt: Math.floor(updatedAt / 1000),
       comments:

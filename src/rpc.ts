@@ -58,7 +58,9 @@ const Issue = Schema.Struct({
   title: Schema.String,
   url: Schema.String,
   author: Schema.String,
-  labels: Schema.Array(Schema.String),
+  labels: Schema.Array(
+    Schema.Struct({ name: Schema.String, color: Schema.String }),
+  ),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
   comments: Schema.Number,
