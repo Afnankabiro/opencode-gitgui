@@ -1249,6 +1249,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
         <div style={{ flex: 1, "min-width": 0, display: "flex" }}>
           <ctx.ui.Menu
             trigger="button"
+            icon={view() === "issues" ? "bullet-list" : "branch"}
             label={view() === "issues" ? ctx.t("panel.issues") : ctx.t("panel.title")}
             items={viewMenuItems()}
           />

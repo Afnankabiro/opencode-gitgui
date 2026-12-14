@@ -749,6 +749,12 @@ used to be a static label.
   This is the plugin's first network call; nothing is fetched in the
   background or sent anywhere else.
 
+## Icon on the view-switcher button — 2026-12-14
+
+- The header view-switcher button now shows the current view's icon (branch
+  for the graph, list for Issues), matching the icons in its dropdown, so
+  the active view is recognizable without opening the menu.
+
 ## Current status against the original brief
 
 | Original feature | Status |
