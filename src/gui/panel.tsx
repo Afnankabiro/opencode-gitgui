@@ -9,6 +9,7 @@ import type {
   GitStatusFile,
   ResetMode,
 } from "../git/actions"
+import type { GitHubIssue, GitHubIssueSort, GitHubIssueStateFilter } from "../git/github"
 import type { GitBranch, GitCommit, GitFileChange, GitFileStatus, GitTag } from "../git/reader"
 import { layoutGraph } from "../graph/layout"
 import { edgePath } from "../graph/render"
@@ -370,6 +371,14 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   const [previewBranchesLoading, setPreviewBranchesLoading] = createSignal(false)
   const [previewBranchesError, setPreviewBranchesError] = createSignal("")
   const [copied, setCopied] = createSignal<string | null>(null)
+  const [view, setView] = createSignal<"graph" | "issues">("graph")
+  const [issues, setIssues] = createSignal<GitHubIssue[]>([])
+  const [issuesRepo, setIssuesRepo] = createSignal<{ owner: string; repo: string } | null>(null)
+  const [issuesLoading, setIssuesLoading] = createSignal(false)
+  const [issuesError, setIssuesError] = createSignal("")
+  const [issueState, setIssueState] = createSignal<GitHubIssueStateFilter>("open")
+  const [issueSort, setIssueSort] = createSignal<GitHubIssueSort>("created")
+  const [issueSearch, setIssueSearch] = createSignal("")
   let generation = 0
   let branchRequest = 0
   let filesRequest = 0
@@ -380,6 +389,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   let previewTimer: ReturnType<typeof setTimeout> | undefined
   let previewHideTimer: ReturnType<typeof setTimeout> | undefined
   let previewRequest = 0
+  let issuesRequest = 0
   let pointerOnPreview = false
   const ageTimer = setInterval(() => setNow(Date.now()), 60_000)
 
@@ -389,6 +399,39 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   const branchLabels = createMemo(() => combineBranchRefs(branches()))
   const containingBranchLabels = createMemo(() => combineBranchRefs(containingBranches()))
   const previewBranchLabels = createMemo(() => combineBranchRefs(previewBranches()))
+  const viewMenuItems = createMemo<UiMenuEntry[]>(() => [
+    {
+      label: ctx.t("panel.title"),
+      icon: "branch",
+      onSelect: () => {
+        hidePreview()
+        setView("graph")
+      },
+    },
+    {
+      label: ctx.t("panel.issues"),
+      icon: "bullet-list",
+      onSelect: () => {
+        hidePreview()
+        setView("issues")
+      },
+    },
+  ])
+  const issueSortItems = createMemo<UiMenuEntry[]>(() => [
+    { label: ctx.t("panel.sortCreated"), onSelect: () => setIssueSort("created") },
+    { label: ctx.t("panel.sortUpdated"), onSelect: () => setIssueSort("updated") },
+    { label: ctx.t("panel.sortComments"), onSelect: () => setIssueSort("comments") },
+  ])
+  const filteredIssues = createMemo(() => {
+    const query = issueSearch().trim().toLowerCase()
+    if (!query) return issues()
+    return issues().filter((issue) =>
+      [issue.title, issue.author, ...issue.labels, `#${issue.number}`]
+        .join(" ")
+        .toLowerCase()
+        .includes(query),
+    )
+  })
   const branchColors = createMemo(() => branchColorMap(branchLabels().map((branch) => branch.name)))
   const branchesByHash = createMemo(() => {
     const groups = new Map<string, BranchLabel[]>()
@@ -517,6 +560,28 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
       if (request === generation) setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       if (request === generation) setLoading(false)
+    }
+  }
+
+  async function fetchIssues() {
+    const request = ++issuesRequest
+    setIssuesLoading(true)
+    setIssuesError("")
+    try {
+      const result = await ctx.client.rpc(GitGraphRpc).issues({
+        directory: props.session.directory,
+        state: issueState(),
+        sort: issueSort(),
+      })
+      if (request !== issuesRequest) return
+      setIssuesRepo(result.repo)
+      setIssues([...result.issues])
+    } catch (cause) {
+      if (request === issuesRequest) {
+        setIssuesError(cause instanceof Error ? cause.message : String(cause))
+      }
+    } finally {
+      if (request === issuesRequest) setIssuesLoading(false)
     }
   }
 
@@ -848,6 +913,15 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
     void refresh(directory)
   })
 
+  // Issues load only while the issues view is showing (and when its
+  // Open/Closed or sort selection changes), never in the background.
+  createEffect(() => {
+    if (view() !== "issues") return
+    issueState()
+    issueSort()
+    void fetchIssues()
+  })
+
   createEffect(() => {
     const commit = selectedCommit()
     const directory = props.session.directory
@@ -1111,6 +1185,51 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
     }
   }
 
+  function currentIssueSortLabel(): string {
+    switch (issueSort()) {
+      case "updated":
+        return ctx.t("panel.sortUpdated")
+      case "comments":
+        return ctx.t("panel.sortComments")
+      default:
+        return ctx.t("panel.sortCreated")
+    }
+  }
+
+  function issueStateToggle(state: GitHubIssueStateFilter, label: string, dotColor: string) {
+    const active = () => issueState() === state
+    return (
+      <button
+        type="button"
+        aria-pressed={active()}
+        onClick={() => setIssueState(state)}
+        style={{
+          display: "inline-flex",
+          "align-items": "center",
+          gap: "5px",
+          padding: "3px 10px",
+          "border-radius": "999px",
+          border: "none",
+          background: active() ? "rgba(120, 169, 255, 0.20)" : "transparent",
+          color: "inherit",
+          cursor: "pointer",
+          "font-size": "11px",
+        }}
+      >
+        <span
+          style={{
+            display: "inline-block",
+            width: "8px",
+            height: "8px",
+            "border-radius": "50%",
+            "background-color": dotColor,
+          }}
+        />
+        {label}
+      </button>
+    )
+  }
+
   return (
     <div
       ref={(el) => {
@@ -1127,9 +1246,21 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
       }}
     >
       <header style={{ display: "flex", "align-items": "center", gap: "8px" }}>
-        <ctx.ui.Icon name="branch" />
-        <strong style={{ "font-size": "13px", "font-weight": 600, flex: 1 }}>{ctx.t("panel.title")}</strong>
-        <ctx.ui.Button icon="refresh" size="small" busy={loading()} onClick={() => void refresh(props.session.directory)}>
+        <div style={{ flex: 1, "min-width": 0, display: "flex" }}>
+          <ctx.ui.Menu
+            trigger="button"
+            label={view() === "issues" ? ctx.t("panel.issues") : ctx.t("panel.title")}
+            items={viewMenuItems()}
+          />
+        </div>
+        <ctx.ui.Button
+          icon="refresh"
+          size="small"
+          busy={view() === "issues" ? issuesLoading() : loading()}
+          onClick={() =>
+            view() === "issues" ? void fetchIssues() : void refresh(props.session.directory)
+          }
+        >
           {ctx.t("panel.refresh")}
         </ctx.ui.Button>
         <ctx.ui.Button size="small" busy={fetching()} onClick={() => void fetchAll()}>
@@ -1143,6 +1274,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
         />
       </header>
 
+      <Show when={view() === "graph"}>
       <section style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
         <div style={{ display: "flex" }}>
           <div style={{ flex: 1, "min-width": 0 }}>
@@ -1173,6 +1305,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
           </Show>
         </div>
       </section>
+      </Show>
 
       <Show when={fetchError()}>
         <div role="alert" style={{ "font-size": "11px", "line-height": 1.5, color: "#da1e28" }}>
@@ -1200,6 +1333,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
         </div>
       </Show>
 
+      <Show when={view() === "graph"}>
       <section style={{ display: "flex", "flex-direction": "column", gap: "5px" }}>
         <span style={{ "font-size": "11px", opacity: 0.65 }}>{ctx.t("panel.repository")}</span>
         <code
@@ -1824,6 +1958,175 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
             </ctx.ui.Button>
           </Show>
         </Show>
+      </Show>
+      </Show>
+
+      <Show when={view() === "issues"}>
+        <section style={{ display: "flex", "flex-direction": "column", gap: "10px" }}>
+          <div style={{ display: "flex" }}>
+            <div style={{ flex: 1, "min-width": 0 }}>
+              <ctx.ui.TextInput
+                type="search"
+                label={ctx.t("panel.searchIssues")}
+                placeholder={ctx.t("panel.searchIssues")}
+                value={issueSearch()}
+                onInput={setIssueSearch}
+              />
+            </div>
+          </div>
+          <div style={{ display: "flex", "align-items": "center", gap: "6px", "font-size": "11px" }}>
+            <div
+              style={{
+                display: "inline-flex",
+                gap: "2px",
+                padding: "2px",
+                border: "1px solid rgba(127, 127, 127, 0.35)",
+                "border-radius": "999px",
+              }}
+            >
+              {issueStateToggle("open", ctx.t("panel.open"), "#3fb950")}
+              {issueStateToggle("closed", ctx.t("panel.closed"), "#8d8d8d")}
+            </div>
+            <div style={{ "margin-left": "auto" }}>
+              <ctx.ui.Menu
+                trigger="button"
+                label={`${ctx.t("panel.sortBy")}: ${currentIssueSortLabel()}`}
+                items={issueSortItems()}
+              />
+            </div>
+          </div>
+          <section style={{ display: "flex", "flex-direction": "column", gap: "5px" }}>
+            <span style={{ "font-size": "11px", opacity: 0.65 }}>{ctx.t("panel.repository")}</span>
+            <code
+              title={root() || props.session.directory}
+              style={{
+                display: "block",
+                "font-family": "inherit",
+                "font-size": "11px",
+                "line-height": 1.5,
+                opacity: 0.85,
+                "word-break": "break-all",
+              }}
+            >
+              {root() || props.session.directory}
+            </code>
+            <Show when={issuesRepo()}>
+              {(repo) => (
+                <span style={{ "font-size": "11px", opacity: 0.65 }}>
+                  {repo().owner}/{repo().repo}
+                </span>
+              )}
+            </Show>
+          </section>
+          <Show
+            when={!issuesLoading()}
+            fallback={
+              <span style={{ "font-size": "12px", opacity: 0.65 }}>{ctx.t("panel.loadingIssues")}</span>
+            }
+          >
+            <Show
+              when={!issuesError()}
+              fallback={
+                <div role="alert" style={{ "font-size": "11px", "line-height": 1.5, color: "#da1e28" }}>
+                  {issuesError()}
+                </div>
+              }
+            >
+              <Show
+                when={issuesRepo() || issues().length > 0}
+                fallback={<span style={{ "font-size": "12px", opacity: 0.65 }}>{ctx.t("panel.noGitHubRepo")}</span>}
+              >
+                <Show
+                  when={filteredIssues().length > 0}
+                  fallback={
+                    <span style={{ "font-size": "12px", opacity: 0.65 }}>
+                      {issueSearch().trim() ? ctx.t("panel.noIssuesFound") : ctx.t("panel.noIssues")}
+                    </span>
+                  }
+                >
+                  <div style={{ display: "flex", "flex-direction": "column" }}>
+                    <For each={filteredIssues()}>
+                      {(issue) => (
+                        <div
+                          role="button"
+                          tabindex="0"
+                          title={issue.url}
+                          onClick={() => ctx.system.openExternal(issue.url)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault()
+                              ctx.system.openExternal(issue.url)
+                            }
+                          }}
+                          style={{
+                            display: "flex",
+                            gap: "8px",
+                            padding: "9px 2px",
+                            "border-bottom": "1px solid rgba(127, 127, 127, 0.18)",
+                            cursor: "pointer",
+                            "min-width": 0,
+                          }}
+                        >
+                          <span
+                            style={{
+                              color: "#78a9ff",
+                              "flex-shrink": 0,
+                              "min-width": "42px",
+                              "font-size": "11px",
+                              "line-height": 1.5,
+                            }}
+                          >
+                            #{issue.number}
+                          </span>
+                          <span style={{ display: "flex", "flex-direction": "column", gap: "3px", "min-width": 0, flex: 1 }}>
+                            <span style={{ "font-size": "12px", "font-weight": 550, "overflow-wrap": "anywhere" }}>
+                              {issue.title}
+                            </span>
+                            <span
+                              style={{
+                                display: "flex",
+                                "align-items": "center",
+                                gap: "5px",
+                                "flex-wrap": "wrap",
+                                "font-size": "10px",
+                                opacity: 0.7,
+                              }}
+                            >
+                              <span>{issue.author}</span>
+                              <For each={issue.labels}>
+                                {(label) => (
+                                  <span
+                                    style={{
+                                      padding: "0 5px",
+                                      "border-radius": "999px",
+                                      border: "1px solid rgba(127, 127, 127, 0.35)",
+                                      "font-size": "9px",
+                                      "line-height": "14px",
+                                    }}
+                                  >
+                                    {label}
+                                  </span>
+                                )}
+                              </For>
+                              <span title={new Date(issue.createdAt * 1000).toLocaleString()}>
+                                {formatCommitDateLabel(issue.createdAt, now())}
+                              </span>
+                              <Show when={issue.comments > 0}>
+                                <span>
+                                  · {issue.comments} {ctx.t("panel.comments")}
+                                </span>
+                              </Show>
+                            </span>
+                          </span>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </Show>
+            </Show>
+          </Show>
+        </section>
       </Show>
 
       <Show when={preview()}>

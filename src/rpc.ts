@@ -53,6 +53,17 @@ const FileDiff = Schema.Struct({
   truncated: Schema.Boolean,
 })
 
+const Issue = Schema.Struct({
+  number: Schema.Number,
+  title: Schema.String,
+  url: Schema.String,
+  author: Schema.String,
+  labels: Schema.Array(Schema.String),
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+  comments: Schema.Number,
+})
+
 const StatusFile = Schema.Struct({
   path: Schema.String,
   previousPath: Schema.NullOr(Schema.String),
@@ -170,6 +181,23 @@ export const GitGraphRpc = Rpc.define({
     commitBody: {
       input: Schema.toStandardSchemaV1(ActionInput),
       output: Schema.toStandardSchemaV1(Schema.Struct({ body: Schema.String })),
+    },
+    issues: {
+      input: Schema.toStandardSchemaV1(
+        Schema.Struct({
+          directory: Schema.String,
+          state: Schema.Literals(["open", "closed"]),
+          sort: Schema.Literals(["created", "updated", "comments"]),
+        }),
+      ),
+      output: Schema.toStandardSchemaV1(
+        Schema.Struct({
+          repo: Schema.NullOr(
+            Schema.Struct({ owner: Schema.String, repo: Schema.String }),
+          ),
+          issues: Schema.Array(Issue),
+        }),
+      ),
     },
     status: {
       input: Schema.toStandardSchemaV1(RepositoryInput),

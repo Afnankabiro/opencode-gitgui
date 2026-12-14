@@ -724,6 +724,31 @@ tool to see what was actually dirty.
   the rest of the status data after Git actions. Entries are display-only
   for now; the existing per-commit diff views are unchanged.
 
+## Issues view in the panel — 2026-12-14
+
+Goal: browse the repository's GitHub issues from the same panel, switching
+between the graph and the issue list from the header where the panel title
+used to be a static label.
+
+- The header title is now a menu (Git Graph / Issues). The Issues view has
+  its own search box (client-side filter over title, author, labels, and
+  number), an Open/Closed segmented toggle, and a sort menu (date created,
+  recently updated, most commented). Rows show the issue number, title,
+  author, labels, relative created date, and comment count when non-zero;
+  activating a row opens the issue on GitHub in the system browser. The
+  header Refresh button reloads whichever view is showing.
+- Data comes from a new `issues` RPC method backed by `src/git/github.ts`.
+  The target repository is resolved from the GitHub remote (`upstream`
+  preferred over `origin`, then any other GitHub remote); with no GitHub
+  remote the view explains that instead of failing. Issues are fetched
+  from the public GitHub API only while the view is showing (and on
+  refresh/selection changes), unauthenticated, first 100 entries — so
+  private repositories surface as a not-found error rather than prompting
+  for credentials, and rate-limit responses are reported as such. Pull
+  requests, which the issues endpoint also returns, are filtered out.
+  This is the plugin's first network call; nothing is fetched in the
+  background or sent anywhere else.
+
 ## Current status against the original brief
 
 | Original feature | Status |
@@ -739,6 +764,7 @@ tool to see what was actually dirty.
 | Commit hover preview | Done: one-second hover opens a side preview with the full message (Markdown body fetched lazily via `commitBody`, capped at 16 Ki characters), metadata, containing branches, and copy-hash / copy-message actions |
 | GitHub profile links | Done: author/committer link to `github.com/<username>` when their commit email is a `users.noreply.github.com` address; plain text otherwise |
 | Working-tree file list | Done: panel lists staged, unstaged, conflicted, and untracked files (first 500) with per-side status badges under the working-tree summary |
+| Issues view | Done: header menu switches between graph and a searchable, sortable GitHub issues list (open/closed, fetched on demand from the public API; rows open on GitHub) |
 | File diffs with syntax highlighting | Done: unified diff viewer with line colors and per-line syntax highlighting for common languages |
 | Search by message or hash | Done: full history, server-side, combines with branch filter |
 | Filter by branch | Done: local and remote branches |
