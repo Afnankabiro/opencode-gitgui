@@ -119,6 +119,7 @@ describe("GitHub repository detection and fetching", () => {
       await expect(readIssues(directory, "open", "created")).resolves.toEqual({
         repo: null,
         issues: [],
+        counts: { open: null, closed: null },
       })
     } finally {
       rmSync(directory, { recursive: true, force: true })
@@ -132,6 +133,10 @@ describe("GitHub repository detection and fetching", () => {
       "fetch",
       vi.fn(async (url: string | URL | Request) => {
         seenUrls.push(String(url))
+        if (String(url).includes("/search/issues")) {
+          const total = String(url).includes("state%3Aopen") ? 12 : 34
+          return new Response(JSON.stringify({ total_count: total }), { status: 200 })
+        }
         return new Response(
           JSON.stringify([
             {
@@ -157,6 +162,7 @@ describe("GitHub repository detection and fetching", () => {
       const result = await readIssues(directory, "closed", "comments")
       expect(result.repo).toEqual({ owner: "foo", repo: "bar" })
       expect(result.issues).toHaveLength(1)
+      expect(result.counts).toEqual({ open: 12, closed: 34 })
       expect(seenUrls[0]).toContain("/repos/foo/bar/issues?")
       expect(seenUrls[0]).toContain("state=closed")
       expect(seenUrls[0]).toContain("sort=comments")

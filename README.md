@@ -20,9 +20,10 @@ diffs, and run common Git actions from **OpenCode Desktop**.
   hash and the whole message.
 - Open the author's (or committer's) GitHub profile from the preview or
   detail card when their commit email is a GitHub noreply address.
-- Switch the panel header to an Issues view (search, open/closed, sorting)
-  listing the repository's GitHub issues (labels in their GitHub colours);
-  clicking one opens it on GitHub.
+- Switch the panel header to an Issues view (search, open/closed with
+  counts, sorting) listing the repository's GitHub issues (labels in their
+  GitHub colours); clicking one opens it following your in-app link
+  setting.
 - View syntax-highlighted diffs for common programming languages.
 - Check working-tree status, see staged, unstaged, conflicted, and untracked
   files, and recover from cherry-pick or revert conflicts.

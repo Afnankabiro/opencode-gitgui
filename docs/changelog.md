@@ -765,6 +765,20 @@ used to be a static label.
   labels (dark text on light colours such as `help wanted` yellow, light
   text on dark ones such as `documentation` blue).
 
+## Issue counts and in-app link opening — 2026-12-17
+
+- The Open/Closed toggle now shows each state's total beside its label.
+  Totals come from the search API's `total_count` (the paginated issues
+  list cannot provide exact totals, and the repository object's
+  `open_issues_count` includes pull requests); a failed count lookup
+  degrades to showing the labels without numbers rather than failing the
+  list. Internal RPC change: the `issues` result gains a `counts` record.
+- Activating an issue (and the GitHub profile links) now routes through
+  the app's `Links.open` handling — which honours the user's OpenCode link
+  setting, e.g. opening in the internal browser pane — and only falls back
+  to the system browser when no in-app handler matches, instead of always
+  opening externally.
+
 ## Current status against the original brief
 
 | Original feature | Status |

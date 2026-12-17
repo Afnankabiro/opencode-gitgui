@@ -176,23 +176,16 @@ const REQUEST_TIMEOUT_MS = 10_000
  * Unauthenticated, so this covers public repositories; a private repository
  * surfaces as a "not found" error rather than prompting for credentials.
  */
-export async function readIssues(
-  directory: string,
-  state: GitHubIssueStateFilter,
-  sort: GitHubIssueSort,
+export interface GitHubIssueCounts {
+  readonly open: number | null
+  readonly closed: number | null
+}
+
+async function fetchGitHubJson(
+  url: string,
+  repo: GitHubRepoRef,
   signal?: AbortSignal,
-): Promise<{ repo: GitHubRepoRef | null; issues: GitHubIssue[] }> {
-  const repo = await readGitHubRepo(directory, signal)
-  if (!repo) return { repo: null, issues: [] }
-
-  const query = new URLSearchParams({
-    state,
-    sort,
-    direction: "desc",
-    per_page: "100",
-  })
-  const url = `https://api.github.com/repos/${repo.owner}/${repo.repo}/issues?${query}`
-
+): Promise<unknown> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
   const onAbort = () => controller.abort()
@@ -229,11 +222,68 @@ export async function readIssues(
     throw new Error(`GitHub API request failed (HTTP ${response.status}).`)
   }
 
-  let payload: unknown
   try {
-    payload = await response.json()
+    return await response.json()
   } catch {
     throw new Error("GitHub returned an invalid issues response.")
   }
-  return { repo, issues: parseGitHubIssues(payload) }
+}
+
+/**
+ * Exact open/closed issue totals from the search API's `total_count`. The
+ * issues list endpoint cannot provide them (it is paginated, and the
+ * repository's `open_issues_count` includes pull requests). A failed count
+ * lookup degrades to null instead of failing the list beside it.
+ */
+async function readIssueCounts(
+  repo: GitHubRepoRef,
+  signal?: AbortSignal,
+): Promise<GitHubIssueCounts> {
+  const countOf = async (state: GitHubIssueStateFilter): Promise<number | null> => {
+    try {
+      const query = new URLSearchParams({
+        q: `repo:${repo.owner}/${repo.repo} type:issue state:${state}`,
+        per_page: "1",
+      })
+      const payload = await fetchGitHubJson(
+        `https://api.github.com/search/issues?${query}`,
+        repo,
+        signal,
+      )
+      if (isRecord(payload) && typeof payload.total_count === "number" && Number.isFinite(payload.total_count)) {
+        return Math.max(0, Math.floor(payload.total_count))
+      }
+      return null
+    } catch (cause) {
+      if (signal?.aborted) throw cause
+      return null
+    }
+  }
+  const [open, closed] = await Promise.all([countOf("open"), countOf("closed")])
+  return { open, closed }
+}
+
+export async function readIssues(
+  directory: string,
+  state: GitHubIssueStateFilter,
+  sort: GitHubIssueSort,
+  signal?: AbortSignal,
+): Promise<{ repo: GitHubRepoRef | null; issues: GitHubIssue[]; counts: GitHubIssueCounts }> {
+  const repo = await readGitHubRepo(directory, signal)
+  if (!repo) return { repo: null, issues: [], counts: { open: null, closed: null } }
+
+  const query = new URLSearchParams({
+    state,
+    sort,
+    direction: "desc",
+    per_page: "100",
+  })
+  const payload = await fetchGitHubJson(
+    `https://api.github.com/repos/${repo.owner}/${repo.repo}/issues?${query}`,
+    repo,
+    signal,
+  )
+  const issues = parseGitHubIssues(payload)
+  const counts = await readIssueCounts(repo, signal)
+  return { repo, issues, counts }
 }

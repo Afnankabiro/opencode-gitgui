@@ -198,6 +198,10 @@ export const GitGraphRpc = Rpc.define({
             Schema.Struct({ owner: Schema.String, repo: Schema.String }),
           ),
           issues: Schema.Array(Issue),
+          counts: Schema.Struct({
+            open: Schema.NullOr(Schema.Number),
+            closed: Schema.NullOr(Schema.Number),
+          }),
         }),
       ),
     },

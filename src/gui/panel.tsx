@@ -9,7 +9,12 @@ import type {
   GitStatusFile,
   ResetMode,
 } from "../git/actions"
-import type { GitHubIssue, GitHubIssueSort, GitHubIssueStateFilter } from "../git/github"
+import type {
+  GitHubIssue,
+  GitHubIssueCounts,
+  GitHubIssueSort,
+  GitHubIssueStateFilter,
+} from "../git/github"
 import type { GitBranch, GitCommit, GitFileChange, GitFileStatus, GitTag } from "../git/reader"
 import { layoutGraph } from "../graph/layout"
 import { edgePath } from "../graph/render"
@@ -305,7 +310,7 @@ function AuthorLink(props: { readonly name: string; readonly email: string }) {
       title={url}
       onClick={(event) => {
         event.preventDefault()
-        ctx.system.openExternal(url)
+        if (!ctx.links.open({ href: url })) ctx.system.openExternal(url)
       }}
       style={{ color: "inherit", "text-decoration": "underline", cursor: "pointer" }}
     >
@@ -375,6 +380,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   const [view, setView] = createSignal<"graph" | "issues">("graph")
   const [issues, setIssues] = createSignal<GitHubIssue[]>([])
   const [issuesRepo, setIssuesRepo] = createSignal<{ owner: string; repo: string } | null>(null)
+  const [issuesCounts, setIssuesCounts] = createSignal<GitHubIssueCounts>({ open: null, closed: null })
   const [issuesLoading, setIssuesLoading] = createSignal(false)
   const [issuesError, setIssuesError] = createSignal("")
   const [issueState, setIssueState] = createSignal<GitHubIssueStateFilter>("open")
@@ -577,6 +583,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
       if (request !== issuesRequest) return
       setIssuesRepo(result.repo)
       setIssues([...result.issues])
+      setIssuesCounts(result.counts)
     } catch (cause) {
       if (request === issuesRequest) {
         setIssuesError(cause instanceof Error ? cause.message : String(cause))
@@ -1184,6 +1191,17 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
       event.preventDefault()
       activateCommit(commit)
     }
+  }
+
+  // Route through the app's link handling (which honours the user's link
+  // setting, e.g. the internal browser); fall back to the system browser
+  // when no in-app handler matches.
+  function openAppLink(url: string) {
+    if (!ctx.links.open({ href: url })) ctx.system.openExternal(url)
+  }
+
+  function issuesCountLabel(count: number | null): string {
+    return count === null ? "" : ` ${count.toLocaleString()}`
   }
 
   function currentIssueSortLabel(): string {
@@ -1986,8 +2004,16 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                 "border-radius": "999px",
               }}
             >
-              {issueStateToggle("open", ctx.t("panel.open"), "#3fb950")}
-              {issueStateToggle("closed", ctx.t("panel.closed"), "#8d8d8d")}
+              {issueStateToggle(
+                "open",
+                `${ctx.t("panel.open")}${issuesCountLabel(issuesCounts().open)}`,
+                "#3fb950",
+              )}
+              {issueStateToggle(
+                "closed",
+                `${ctx.t("panel.closed")}${issuesCountLabel(issuesCounts().closed)}`,
+                "#8d8d8d",
+              )}
             </div>
             <div style={{ "margin-left": "auto" }}>
               <ctx.ui.Menu
@@ -2053,11 +2079,11 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                           role="button"
                           tabindex="0"
                           title={issue.url}
-                          onClick={() => ctx.system.openExternal(issue.url)}
+                          onClick={() => openAppLink(issue.url)}
                           onKeyDown={(event) => {
                             if (event.key === "Enter" || event.key === " ") {
                               event.preventDefault()
-                              ctx.system.openExternal(issue.url)
+                              openAppLink(issue.url)
                             }
                           }}
                           style={{
