@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "opencode-git-graph-gui",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Native Git graph explorer for OpenCode Desktop (V2 GUI plugin)",
   "type": "module",
   "license": "MIT",
@@ -26,17 +26,18 @@
   "exports": {
     ".": "./src/index.ts",
     "./rpc": "./src/rpc.ts",
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./src/plugin.toml"
   },
   "files": [
     "src",
-    "!src/tests",
-    "dist"
+    "!src/gui",
+    "!src/graph",
+    "!src/tests"
   ],
   "scripts": {
     "build": "vite build",
     "dev": "vite build --watch",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p src/gui",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
@@ -45,24 +46,18 @@
     "prepublishOnly": "npm run check"
   },
   "dependencies": {
-    "@opencode/plugin": "^2.2.5"
-  },
-  "peerDependencies": {
-    "effect": "^4.0.6",
-    "solid-js": "^1.9.18"
+    "@opencode/plugin": "2.6.1",
+    "effect": "4.1.0"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "24.12.2",
     "@typescript-eslint/eslint-plugin": "8.72.1",
     "@typescript-eslint/parser": "8.72.1",
-    "effect": "4.0.6",
     "eslint": "10.14.0",
-    "solid-js": "1.9.18",
     "typescript": "5.9.3",
     "typescript-eslint": "8.72.1",
     "vite": "7.3.7",
-    "vite-plugin-solid": "2.11.15",
     "vitest": "4.1.12"
   }
 }

@@ -585,11 +585,37 @@ byte-for-byte the same apart from the dependency range.
   lockfile, and plugin version reported through the `ping` RPC.
 - No user-facing behavior or API changed.
 
+## Version 0.2.0 — Desktop 2.6.1 migration — 2026-12-17
+
+- Desktop 2.6.1 ignores the old SolidJS `.cjs` export. Git Graph now exports
+  `src/plugin.toml` (contract 1.21) and ships a CommonJS window entry at
+  `src/dist/init.js`. Local installs can point straight at `src/` to avoid stale
+  package resolution after an upgrade. The package uses `@opencode/plugin`
+  2.6.1 and Effect 4.1.0, with separate server and GUI type checks.
+- Rebuilt the closable side panel, launcher and command using the native window
+  API. Native line segments, nodes and merge arrows keep the graph aligned in
+  virtualized rows. Commit details, changed files and highlighted patches open
+  as navigable views in the same panel.
+- The window requests only `server-write`, required by `Server.RpcAsync`.
+  Desktop may prompt for approval after installation or rebuilds. Requests
+  capture the session's server and directory. Git execution, RPC method
+  schemas, history limits and patch limits remain unchanged.
+- Native selection and confirmation dialogs guard writes, including fetch.
+  The panel rechecks HEAD, branch, in-progress operation and a clean-to-dirty
+  transition after confirmation, and cancels if the state changed. A failed
+  write refreshes status so conflict recovery stays available.
+- Added tests that load the built window entry with simulated host services,
+  including cancellation and stale confirmations. Checked the launcher,
+  graph, search, commit details, file diff and full patch in Desktop 2.6.1.
+- Kept the npm package name `opencode-git-graph-gui` so existing unpinned
+  installations can upgrade. Verified that the packed installation includes
+  the manifest, window entry, server and RPC contract.
+
 ## Current status against the original brief
 
 | Original feature | Status |
 | --- | --- |
-| Native V2 panel and RPC | Done |
+| Native V2 panel and RPC | Done: Desktop 2.6.1 window API, GUI contract 1.21 and server-scoped RPC |
 | Multi-branch history and pagination | Done |
 | Local and remote branches | Done |
 | Current branch / HEAD indicator | Done: current branch, HEAD commit badge, detached HEAD short hash |
@@ -602,7 +628,7 @@ byte-for-byte the same apart from the dependency range.
 | Git actions (checkout, cherry-pick, revert, reset, push, fetch, pull) | Done: branch and commit checkout, cherry-pick, revert, soft/mixed/hard reset, push to a configured remote, fetch, and fast-forward pull |
 | Confirmation flows for destructive actions | Done: every write action confirms; dirty checkout and detached checkout use a destructive confirmation; reset hard adds a select step and a stronger warning |
 | Conflict recovery | Done: continue or abort a cherry-pick or revert left in progress; merge and rebase recovery are not offered |
-| Closable tab and launcher | Done: closable tab opened from the side panel menu or the command palette, with a compact close button and a recently-closed entry |
+| Closable tab and launcher | Done: native side panel launcher, command palette, shortcut and recently-closed entry |
 
 ## Next steps
 

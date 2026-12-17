@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["*.ts", "../../node_modules/@opencode/plugin/gui-experimental/opencode.d.ts"],
+  "exclude": []
+}

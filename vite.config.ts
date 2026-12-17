@@ -1,11 +1,16 @@
-import { gui } from "@opencode/plugin/gui/vite"
 import { defineConfig } from "vite"
 
 export default defineConfig({
-  plugins: [
-    gui({
-      entry: "src/gui.tsx",
-      outFile: "dist/gui-experimental.cjs",
-    }),
-  ],
+  publicDir: false,
+  build: {
+    outDir: "src/dist",
+    target: "es2022",
+    minify: false,
+    lib: { entry: "src/gui/init.ts", formats: ["cjs"], fileName: () => "init.js" },
+    rollupOptions: {
+      // Desktop provides these modules in the window's JavaScript runtime.
+      external: ["@opencode/plugin", "@opencode/ui"],
+      output: { exports: "default", interop: "default" },
+    },
+  },
 })

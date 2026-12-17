@@ -1,0 +1,439 @@
+import ui from "@opencode/ui"
+import type { GitCommit, GitFileChange, GitTag } from "../git/reader"
+import { edgeLines } from "../graph/render"
+import { combineBranchRefs } from "../shared/branches"
+import { planAction, type Action, type Repository } from "./actions"
+import { gitClient, type GitClient, type Result } from "./client"
+import { branchText, graphRows, ROW_HEIGHT } from "./graph"
+import { highlightPatch, type HighlightedLine, type TokenKind } from "./highlight"
+
+const tokenColors: Record<TokenKind, SemanticToken> = {
+  plain: "text-base", comment: "text-weak", string: "status-success",
+  keyword: "text-interactive", type: "status-info", number: "status-warning", function: "text-strong",
+}
+
+function diffLine(line: HighlightedLine) {
+  const added = line.kind === "add"
+  const removed = line.kind === "remove"
+  const meta = line.kind === "hunk" || line.kind === "meta"
+  return ui.row({
+    w: "full", px: 8,
+    fill: added ? "status-success-bg" : removed ? "status-danger-bg" : undefined,
+  }, [
+    ui.rich([
+      { text: line.prefix, color: added ? "status-success" : "status-danger" },
+      ...line.tokens.map(token => ({
+        text: token.text, color: meta ? "text-weak" as const : tokenColors[token.kind],
+        italic: token.kind === "comment",
+      })),
+    ], { mono: true, selectable: true, size: 12, wrap: true, w: "full", minH: 18 }),
+  ])
+}
+
+function message(error: unknown) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function date(commit: GitCommit) {
+  return new Date(commit.timestamp * 1000).toISOString().slice(0, 10)
+}
+
+function note(text: string, color: SemanticToken = "text-weak") {
+  return ui.text(text, { color, size: 12, wrap: true, selectable: true })
+}
+
+function statusText({ status }: Repository) {
+  const parts = [status.clean ? "Working tree clean" :
+    `${status.staged} staged · ${status.unstaged} unstaged · ${status.untracked} untracked`]
+  if (status.conflicted) parts.push(`${status.conflicted} conflicts`)
+  if (status.inProgress) parts.push(`${status.inProgress} in progress`)
+  return parts.join(" · ")
+}
+
+interface Detail {
+  commit: GitCommit
+  files?: Result<"commitFiles">
+  branches?: string
+  error?: string
+}
+
+interface Patch {
+  title: string
+  lines?: readonly HighlightedLine[]
+  binary?: boolean
+  truncated?: boolean
+  error?: string
+}
+
+export class GitPanel {
+  private readonly git: GitClient
+  private readonly changed: ScriptSignal
+  private readonly editor: Editor
+  private readonly connections: Connection[]
+  private readonly dialog: DialogService
+  private readonly toast: ToastService
+  private timer?: TaskHandle
+  private disposed = false
+  private generation = 0
+  private loading = true
+  private busy = false
+  private error = ""
+  private repo?: Repository
+  private root = ""
+  private tags: readonly GitTag[] = []
+  private rows: ReturnType<typeof graphRows> = []
+  private query = ""
+  private branch: string | null = null
+  private offset = 0
+  private more = false
+  private selected?: number
+  private detail?: Detail
+  private patch?: Patch
+
+  constructor(ctx: WindowContext, readonly server: string, readonly directory: string) {
+    this.git = gitClient(ctx.GetService("Server"), server, directory)
+    this.dialog = ctx.GetService("Dialog")
+    this.toast = ctx.GetService("Toast")
+    this.changed = ctx.CreateSignal()
+    this.editor = ctx.CreateEditor("")
+    this.connections = [
+      this.editor.Changed.Connect(() => {
+        this.cancelSearch()
+        this.timer = task.delay(0.3, () => {
+          this.timer = undefined
+          return this.search()
+        })
+      }),
+      this.editor.Submitted.Connect(() => this.search()),
+    ]
+  }
+
+  private cancelSearch() {
+    if (this.timer !== undefined) task.cancel(this.timer)
+    this.timer = undefined
+  }
+
+  dispose() {
+    this.disposed = true
+    this.generation++
+    this.detail = this.patch = undefined
+    this.cancelSearch()
+    for (const connection of this.connections) connection.Disconnect()
+  }
+
+  private async search() {
+    this.cancelSearch()
+    if (this.disposed || this.busy) return
+    const text = this.editor.Text().trim()
+    const query = text.length >= 2 ? text : ""
+    if (query === this.query) return
+    this.query = query
+    await this.refresh()
+  }
+
+  private async filter() {
+    if (!this.repo) return
+    const value = await this.dialog.SelectAsync({
+      title: "Filter by branch",
+      value: this.branch ?? "*",
+      options: [
+        { value: "*", label: "All branches" },
+        ...combineBranchRefs(this.repo.branches).map(b => ({ value: b.name, label: branchText(b) })),
+      ],
+    })
+    if (!value || this.disposed || this.busy) return
+    this.branch = value === "*" ? null : value
+    await this.refresh()
+  }
+
+  private async repository(): Promise<Repository> {
+    const [{ branches }, { remotes }, status] = await Promise.all([
+      this.git("branches", {}), this.git("remotes", {}), this.git("status", {}),
+    ])
+    return { branches, remotes, status }
+  }
+
+  async refresh(append = false) {
+    if (this.disposed || (append && (this.loading || !this.more))) return
+    const generation = ++this.generation
+    const limit = append ? 100 : 300
+    const offset = append ? this.offset : 0
+    this.loading = true
+    this.error = ""
+    this.detail = this.patch = undefined
+    if (!append) this.selected = undefined
+    this.changed.Fire()
+    try {
+      const [history, repo, tags] = await Promise.all([
+        this.git("history", { offset, limit, query: this.query, branch: this.branch }),
+        append && this.repo ? this.repo : this.repository(),
+        append ? { tags: this.tags } : this.git("tags", {}),
+      ])
+      if (generation !== this.generation) return
+      this.repo = repo
+      this.root = history.root
+      this.tags = tags.tags
+      const commits = append ? this.rows.map(row => row.commit) : []
+      const known = new Set(commits.map(commit => commit.hash))
+      for (const commit of history.commits) if (!known.has(commit.hash)) commits.push(commit)
+      this.offset = offset + history.commits.length
+      this.more = history.commits.length === limit && this.offset <= 10_000
+      this.rows = graphRows(commits, combineBranchRefs(repo.branches), this.tags, repo.status.head)
+    } catch (error) {
+      if (generation !== this.generation) return
+      this.error = message(error)
+      if (!append) {
+        this.rows = []
+        this.more = false
+      }
+    } finally {
+      if (generation === this.generation) {
+        this.loading = false
+        this.changed.Fire()
+      }
+    }
+  }
+
+  private async inspect(index: number) {
+    if (this.busy || this.loading) return
+    const commit = this.rows[index]!.commit
+    const detail: Detail = { commit }
+    this.detail = detail
+    this.selected = index
+    this.changed.Fire()
+    const hash = commit.hash
+    await Promise.all([
+      this.git("commitFiles", { hash }).then(files => { detail.files = files }),
+      this.git("branchesContaining", { hash }).then(({ branches }) => {
+        detail.branches = combineBranchRefs(branches).map(branchText).join(", ") || "None"
+      }),
+    ].map(request => request.catch(error => { detail.error = message(error) }).finally(() => {
+      if (this.detail === detail) this.changed.Fire()
+    })))
+  }
+
+  private async showPatch(file?: GitFileChange) {
+    if (!this.detail) return
+    const hash = this.detail.commit.hash
+    const patch: Patch = { title: file?.path ?? "Full patch" }
+    this.patch = patch
+    this.changed.Fire()
+    try {
+      const result = file
+        ? await this.git("commitFileDiff", { hash, path: file.path, previousPath: file.previousPath })
+        : await this.git("commitPatch", { hash })
+      if (this.patch !== patch) return
+      patch.binary = !!file && result.binary
+      patch.truncated = result.truncated
+      patch.lines = highlightPatch(result.patch, file?.path ?? "")
+    } catch (error) {
+      patch.error = message(error)
+    } finally {
+      if (this.patch === patch) this.changed.Fire()
+    }
+  }
+
+  private async run(action: Action) {
+    if (this.disposed || this.busy || this.loading || !this.repo) return
+    this.busy = true
+    this.error = ""
+    this.changed.Fire()
+    try {
+      const plan = await planAction(action, this.repo, this.git, this.dialog, this.detail?.commit)
+      if (!plan || this.disposed) return
+      const { execute, ...confirmation } = plan
+      if (!await this.dialog.ConfirmAsync(confirmation) || this.disposed) return
+      const before = this.repo.status
+      const now = await this.git("status", {})
+      if (this.disposed) return
+      if (now.branch !== before.branch || now.head !== before.head || now.inProgress !== before.inProgress ||
+          (before.clean && !now.clean)) {
+        await this.refresh()
+        this.error = "Repository changed. Review the current state and confirm again."
+        return
+      }
+      if (!(await execute()).ok) throw new Error("Git action failed.")
+      if (this.disposed) return
+      this.toast.Success("Git action completed")
+      await this.refresh()
+    } catch (error) {
+      this.error = message(error)
+      // A failed cherry-pick or revert can leave Git waiting for conflict resolution.
+      const status = await this.git("status", {}).catch(() => null)
+      if (status) this.repo = { ...this.repo, status }
+      this.detail = this.patch = undefined
+    } finally {
+      this.busy = false
+      if (!this.disposed) this.changed.Fire()
+    }
+  }
+
+  private button(text: string, onPress: () => void, disabled = false, danger = false) {
+    return ui.button({
+      text, size: "small", variant: danger ? "danger" : "neutral",
+      disabled: this.busy || disabled, onPress,
+    })
+  }
+
+  private action(label: string, action: Action) {
+    return this.button(label, () => this.run(action), this.loading, action === "abort")
+  }
+
+  private lane(row: ReturnType<typeof graphRows>[number], panelWidth: number) {
+    const spacing = Math.min(16, Math.max(12, panelWidth * 0.35 - 20) / Math.max(1, row.lastLane))
+    const x = (lane: number) => 10 + spacing * lane
+    const nodes: UiNode[] = []
+    for (const segment of row.segments) {
+      const lines = edgeLines({
+        fromX: x(segment.from), toX: x(segment.to), fromY: segment.start, toY: segment.end,
+      }, segment.merge)
+      for (const bar of lines) nodes.push(ui.box({ ...bar, fill: ui.hex(segment.ink) }))
+    }
+    const r = row.merge ? 5 : 4
+    const pin = (radius: number) => ({ left: x(row.lane) - radius, top: ROW_HEIGHT / 2 - radius })
+    if (row.head) nodes.push(ui.box({ pin: pin(8), w: 16, h: 16, radius: 8, border: ui.hex(row.color) }))
+    nodes.push(ui.box({ pin: pin(r), w: r * 2, h: r * 2, radius: r, fill: ui.hex(row.color) }))
+    return ui.box({ w: x(row.lastLane) + 10, h: ROW_HEIGHT }, nodes)
+  }
+
+  private historyRow(index: number, width: number) {
+    const { commit, refs, color } = this.rows[index]!
+    const subject = commit.subject || "(no subject)"
+    return ui.row({
+      w: "full", h: ROW_HEIGHT, gap: 8, px: 8, align: "center",
+      role: "button", label: subject, hover: "surface-hover", press: "surface-press",
+      selected: this.selected === index, onPress: () => this.inspect(index),
+    }, [
+      this.lane(this.rows[index]!, width),
+      ui.col({ grow: 1, shrink: true, gap: 3 }, [
+        ui.text(subject, { size: 13, weight: "medium", truncate: true, help: subject }),
+        ui.rich([
+          refs && { text: `${refs}   `, color: ui.hex(color), bold: true },
+          { text: commit.hash.slice(0, 8), mono: true },
+          `   ${commit.author} · ${date(commit)}`,
+        ], { size: 11, color: "text-weak", truncate: true, help: refs }),
+      ]),
+    ])
+  }
+
+  private history(width: number, version: string) {
+    const repo = this.repo
+    const status = repo?.status
+    const recovery = status?.inProgress === "cherry-pick" || status?.inProgress === "revert"
+    return ui.col({ w: "full", grow: 1, shrink: true, gap: 8 }, [
+      ui.col({ w: "full", px: 10, gap: 8 }, [
+        ui.row({ align: "center", gap: 6, w: "full" }, [
+          ui.text(status?.branch ?? (status ? `Detached HEAD · ${status.head?.slice(0, 8)}` : "Git Graph"),
+            { grow: 1, shrink: true, truncate: true, weight: "semibold", help: this.root || this.directory }),
+          this.button("Refresh", () => this.refresh(), this.loading),
+          repo && this.action("Fetch all", "fetchAll"),
+        ]),
+        repo && note(statusText(repo), status?.conflicted ? "status-danger" : status?.inProgress ? "status-warning" : "text-weak"),
+        repo && ui.row({ w: "full", wrap: true, gap: 5 }, [
+          this.action("Checkout branch…", "checkoutBranch"), this.action("Pull", "pull"),
+          this.action("Push", "push"),
+          recovery && this.action("Continue", "continue"), recovery && this.action("Abort", "abort"),
+        ]),
+        ui.row({ w: "full", gap: 6, align: "center" }, [
+          ui.field({
+            key: "search", editor: this.editor, placeholder: "Search a message or hash",
+            clearable: true, grow: 1, shrink: true, disabled: this.busy,
+          }),
+          this.button(this.branch && this.branch.length > 20 ? `${this.branch.slice(0, 18)}…` :
+            this.branch ?? "All branches", () => this.filter(), !repo),
+        ]),
+        this.editor.Text().trim().length === 1 && note("Type at least 2 characters to search."),
+      ]),
+      ui.divider(),
+      this.loading && note("Loading Git history…"),
+      !this.rows.length && !this.loading && !this.error && note(
+        this.query || this.branch ? "No commits match these filters." : "No commits in this repository.",
+      ),
+      this.rows.length > 0 && ui.virtualList({
+        key: `history:${this.query}:${this.branch}`, w: "full", grow: 1,
+        count: this.rows.length, estimatedRowHeight: ROW_HEIGHT, version,
+        rowKey: i => this.rows[i]!.commit.hash,
+        renderRow: i => this.historyRow(i, width),
+        scrollToIndex: this.selected,
+      }),
+      this.more && this.button("Load more commits", () => this.refresh(true), this.loading),
+    ])
+  }
+
+  private files(detail: Detail, version: string) {
+    const { commit, files, branches } = detail
+    const labels = this.rows[this.selected!]!.refs
+    const total = files?.files.reduce((sum, file) => ({
+      added: sum.added + (file.additions ?? 0), removed: sum.removed + (file.deletions ?? 0),
+    }), { added: 0, removed: 0 })
+    return ui.col({ w: "full", grow: 1, shrink: true, gap: 8, px: 10, scrollY: true }, [
+      this.button("← History", () => { this.detail = undefined; this.changed.Fire() }),
+      ui.text(commit.subject || "(no subject)", { weight: "semibold", wrap: true, selectable: true }),
+      note(`${commit.author} · ${date(commit)}`),
+      note(commit.hash), !!labels && note(labels, "text-interactive"),
+      note(`Parents: ${commit.parents.map(h => h.slice(0, 10)).join(", ") || "None"}`),
+      note(`Containing branches: ${branches ?? "…"}`),
+      ui.row({ w: "full", wrap: true, gap: 5 }, [
+        this.action("Checkout commit", "checkoutCommit"), this.action("Cherry-pick", "cherryPick"),
+        this.action("Revert", "revert"), this.action("Reset…", "reset"),
+      ]),
+      ui.divider(),
+      detail.error && note(detail.error, "status-danger"),
+      ui.row({ w: "full", align: "center", gap: 6 }, [
+        ui.text(total ? `${files?.files.length} files · +${total.added} −${total.removed}` : "Files changed",
+          { weight: "medium", grow: 1 }),
+        this.button("Full patch", () => this.showPatch()),
+      ]),
+      files?.truncated && note("Showing the first 500 changed files.", "status-warning"),
+      !files && !detail.error && note("Loading changed files…"),
+      files && !files.files.length && note("No file changes recorded."),
+      files && ui.virtualList({
+        key: "files", w: "full", scrollY: false, count: files.files.length, estimatedRowHeight: 40, version,
+        renderRow: i => {
+          const file = files.files[i]!
+          const path = file.previousPath ? `${file.previousPath} → ${file.path}` : file.path
+          return ui.row({
+            role: "button", label: path, w: "full", py: 9, gap: 6, align: "center",
+            hover: "surface-hover", onPress: () => this.showPatch(file),
+          }, [
+            ui.text(file.status, { size: 11, color: "text-weak" }),
+            ui.text(path, { size: 12, mono: true, grow: 1, shrink: true, truncate: true, help: path }),
+            note(file.binary ? "Binary" : `+${file.additions ?? 0} −${file.deletions ?? 0}`),
+          ])
+        },
+      }),
+    ])
+  }
+
+  private diff(patch: Patch, version: string) {
+    const lines = patch.lines
+    return ui.col({ grow: 1, shrink: true, w: "full", gap: 8 }, [
+      ui.row({ w: "full", gap: 8, px: 10, align: "center" }, [
+        this.button("← Files", () => { this.patch = undefined; this.changed.Fire() }),
+        ui.text(patch.title, { mono: true, truncate: true, shrink: true, help: patch.title }),
+      ]),
+      patch.truncated && note("Diff truncated at 256 KiB.", "status-warning"),
+      patch.error ? note(patch.error, "status-danger")
+        : !lines ? note("Loading diff…")
+        : patch.binary ? note("Binary file — no text diff available.")
+        : !lines.length ? note("No textual changes to display.")
+        : ui.virtualList({
+          key: "patch", w: "full", grow: 1, version, count: lines.length,
+          estimatedRowHeight: 18, renderRow: i => diffLine(lines[i]!),
+        }),
+    ])
+  }
+
+  render(view: View, props: PanelProps) {
+    const version = `${props.sessionId}:${props.width}:${this.changed.Version()}:${this.editor.Version()}`
+    return view.Memo("git-graph", version, () => ui.col({
+      w: "full", h: "full", py: 10, gap: 8, fill: "bg-base",
+    }, [
+      !!this.error && note(this.error, "status-danger"),
+      this.busy && note("Git action in progress…"),
+      this.patch ? this.diff(this.patch, version)
+        : this.detail ? this.files(this.detail, version)
+        : this.history(props.width, version),
+    ]))
+  }
+}

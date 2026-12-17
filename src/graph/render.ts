@@ -12,18 +12,25 @@ export interface EdgeEndpoints {
   readonly toY: number
 }
 
-/**
- * Build the cubic path for one graph edge.
- *
- * History is drawn newest first, so a regular edge naturally runs from the
- * commit down to its parent. A merge edge is reversed: it starts at the second
- * parent and ends just below the merge commit, which makes the arrowhead point
- * up into the merge and shows the side branch flowing into it.
- */
-export function edgePath(edge: EdgeEndpoints, merge: boolean): string {
-  const middle = (edge.fromY + edge.toY) / 2
-  if (merge) {
-    return `M ${edge.toX} ${edge.toY} C ${edge.toX} ${middle}, ${edge.fromX} ${middle}, ${edge.fromX} ${edge.fromY + MERGE_ARROW_GAP}`
+/** A native two-point-wide bar rotated about its center to join the two points. */
+export function line({ fromX, fromY, toX, toY }: EdgeEndpoints) {
+  const dx = toX - fromX
+  const dy = toY - fromY
+  const h = Math.sqrt(dx * dx + dy * dy)
+  return {
+    w: 2, h,
+    pin: { left: (fromX + toX) / 2 - 1, top: (fromY + toY - h) / 2 },
+    rotate: -Math.atan2(dx, dy) * 180 / Math.PI,
   }
-  return `M ${edge.fromX} ${edge.fromY} C ${edge.fromX} ${middle}, ${edge.toX} ${middle}, ${edge.toX} ${edge.toY}`
+}
+
+/** History runs downward; a merge arrow points back up into the merge commit. */
+export function edgeLines(edge: EdgeEndpoints, merge: boolean) {
+  if (!merge) return [line(edge)]
+  const tip = edge.fromY + MERGE_ARROW_GAP
+  return [
+    line({ ...edge, fromY: tip + 5 }),
+    line({ ...edge, fromY: tip, toY: tip + 6, toX: edge.fromX }),
+    ...[-4, 4].map(dx => line({ ...edge, fromY: tip, toY: tip + 5, toX: edge.fromX + dx })),
+  ]
 }

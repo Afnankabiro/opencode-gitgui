@@ -3,8 +3,9 @@
 Browse a repository's Git history as an interactive graph, inspect commits and
 diffs, and run common Git actions from **OpenCode Desktop**.
 
-> **Compatibility:** OpenCode Desktop V2 only. The V2 GUI plugin API is
-> experimental and may change between OpenCode releases.
+> **Compatibility:** Version 0.2.0 targets OpenCode Desktop 2.6.1 (GUI contract
+> 1.21). Desktop now requires a `plugin.toml` manifest. The older 0.1.x
+> SolidJS bundle is ignored by this version of Desktop.
 
 ![OpenCode Git Graph showing branches, commits, and repository actions](docs/assets/git-graph.png)
 
@@ -24,32 +25,43 @@ changes, push never forces, and pull is fast-forward only.
 
 ## Requirements
 
-- OpenCode Desktop V2 with the GUI plugin support enabled.
+- OpenCode Desktop V2 with support for manifest-based GUI plugins.
 - Git installed and available on the `PATH` used by OpenCode.
 - Node.js `22.12` or newer (required by the package).
 
 ## Install
 
-Add the plugin to your **global** OpenCode configuration. Desktop loads GUI
-plugins from `opencode.json` or `opencode.jsonc` in your OpenCode config folder
-(usually `~/.config/opencode/`):
+Add the npm package to your **global** `opencode.json` or `opencode.jsonc`
+(usually in `~/.config/opencode/`). For a local checkout, follow
+[Development](#development).
 
 ```json
 {
+  "$schema": "https://opencode.ai/config.json",
   "plugins": ["opencode-git-graph-gui"]
 }
 ```
 
 If the file already has a `plugins` list, add the package name to that list and
-keep the other settings. Then reload OpenCode's configuration or restart
-Desktop, open a session, and launch **Git Graph** from the side-panel `+` menu or
-the command palette (`Git Graph: Open panel`, `⌘⇧G` on macOS / `Ctrl+Shift+G` on
-Windows and Linux).
+keep the other settings. Replace any previous Git Graph entry so that only one
+copy loads. If you pin versions, use `opencode-git-graph-gui@0.2.0` for
+Desktop 2.6.1.
+
+Desktop may ask you to enable Git Graph and approve `server-write`,
+the capability required for all calls to the Git RPC, including reads. You can
+also enable or reload it in **Settings → Extensions → Plugins**.
+
+Open a repository session and launch **Git Graph** from the side-panel `+` menu
+or the command palette (`Git Graph: Open panel`, `⌘⇧G` on macOS /
+`Ctrl+Shift+G` on Windows and Linux). Select a commit to view its changed
+files and actions. Open a file or **Full patch**, then use **← Files** and
+**← History** to return.
 
 To check that OpenCode detects the plugin, run:
 
 ```bash
 opencode plugin list
+opencode api get '/api/plugin/gui?id=git-graph'
 ```
 
 On macOS, if the `opencode` command is not on your `PATH`, you can use the CLI
@@ -78,21 +90,29 @@ npm ci
 npm run check
 ```
 
-For local development, build the GUI bundle and point the global OpenCode
-configuration at the repository directory instead of the npm package:
+For local development, `npm run check` includes the build. To rebuild only the
+window code, run:
 
 ```bash
 npm run build
 ```
 
+Point the global configuration at the checkout's **`src` directory**. This
+loads `index.ts`, `rpc.ts` and `plugin.toml` directly and avoids a cached
+`./gui-experimental` export when upgrading an existing checkout.
+
 ```json
 {
-  "plugins": ["/absolute/path/to/opencode-gitgui"]
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["/absolute/path/to/opencode-gitgui/src"]
 }
 ```
 
-Run `npm run dev` to rebuild the GUI bundle when files change. `npm run check`
-runs type checking, linting, tests, and the production build.
+Run `npm run dev` to rebuild `src/dist/init.js` when files change. Vite compiles
+the TypeScript window entry in `src/gui/init.ts` to CommonJS, leaving
+`@opencode/plugin` and `@opencode/ui` for Desktop to provide. Desktop can ask
+for approval again when the plugin files change. `npm run check` runs separate
+server and window type checks, linting, tests, and the production build.
 
 ## Links
 
