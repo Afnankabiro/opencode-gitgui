@@ -779,6 +779,17 @@ used to be a static label.
   to the system browser when no in-app handler matches, instead of always
   opening externally.
 
+## Opening links in the session browser pane — 2026-12-17
+
+- Issue rows and GitHub profile links now pass the session when routing
+  through `Links.open`: without it, no handler matches an https link (the
+  pane handler needs the session), the call returned false, and links fell
+  back to the external browser. With the session, the app's link handling
+  applies the user's link setting as intended.
+- When still no handler matches, the link now opens directly in the
+  session's browser pane via the `Browser` contract (`canOpen`/`open`)
+  before falling back to the system browser.
+
 ## Current status against the original brief
 
 | Original feature | Status |

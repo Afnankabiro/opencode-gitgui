@@ -2,6 +2,7 @@ import type { MountedSession, UiMenuEntry } from "@opencode/plugin/gui"
 import { usePlugin } from "@opencode/plugin/gui"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { Portal } from "solid-js/web"
+import { Browser } from "@opencode/plugin/gui/browser"
 import type {
   ControllableOperation,
   GitOperation,
@@ -300,8 +301,13 @@ function DiffView(props: DiffViewProps) {
  * browser when their commit email is a GitHub noreply address (the only
  * case that maps to a username with certainty); plain text otherwise.
  */
-function AuthorLink(props: { readonly name: string; readonly email: string }) {
+function AuthorLink(props: {
+  readonly name: string
+  readonly email: string
+  readonly session: MountedSession
+}) {
   const ctx = usePlugin()
+  const browser = ctx.use(Browser)
   const url = gitHubProfileUrl(props.email)
   if (!url) return <>{props.name || props.email}</>
   return (
@@ -310,7 +316,13 @@ function AuthorLink(props: { readonly name: string; readonly email: string }) {
       title={url}
       onClick={(event) => {
         event.preventDefault()
-        if (!ctx.links.open({ href: url })) ctx.system.openExternal(url)
+        if (ctx.links.open({ href: url, session: props.session })) return
+        const live = browser()
+        if (live.status === "active" && live.value.canOpen(props.session, url)) {
+          live.value.open(props.session, url)
+          return
+        }
+        ctx.system.openExternal(url)
       }}
       style={{ color: "inherit", "text-decoration": "underline", cursor: "pointer" }}
     >
@@ -321,6 +333,7 @@ function AuthorLink(props: { readonly name: string; readonly email: string }) {
 
 export function GitGraphPanel(props: { readonly session: MountedSession }) {
   const ctx = usePlugin()
+  const browser = ctx.use(Browser)
   const [root, setRoot] = createSignal("")
   const [commits, setCommits] = createSignal<GitCommit[]>([])
   const [branches, setBranches] = createSignal<GitBranch[]>([])
@@ -1193,11 +1206,19 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
     }
   }
 
-  // Route through the app's link handling (which honours the user's link
-  // setting, e.g. the internal browser); fall back to the system browser
-  // when no in-app handler matches.
+  // Route through the app's link handling for this session (which honours
+  // the user's link setting, e.g. the internal browser pane); the session
+  // is required for the pane handler to match an https link at all. When no
+  // handler matches, open the session's browser pane directly if it can,
+  // and only then fall back to the system browser.
   function openAppLink(url: string) {
-    if (!ctx.links.open({ href: url })) ctx.system.openExternal(url)
+    if (ctx.links.open({ href: url, session: props.session })) return
+    const live = browser()
+    if (live.status === "active" && live.value.canOpen(props.session, url)) {
+      live.value.open(props.session, url)
+      return
+    }
+    ctx.system.openExternal(url)
   }
 
   function issuesCountLabel(count: number | null): string {
@@ -1723,7 +1744,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                           <strong style={{ "font-size": "14px", "line-height": 1.4 }}>{commit.subject}</strong>
                           <span style={{ "overflow-wrap": "anywhere" }}>
                             {ctx.t("panel.commitBy")}{" "}
-                            <AuthorLink name={commit.author} email={commit.email} /> ·{" "}
+                            <AuthorLink name={commit.author} email={commit.email} session={props.session} /> ·{" "}
                             {commitDate(commit.timestamp)}
                           </span>
                           <Show
@@ -1734,7 +1755,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
                           >
                             <span style={{ "overflow-wrap": "anywhere" }}>
                               {ctx.t("panel.committer")}:{" "}
-                              <AuthorLink name={commit.committerName} email={commit.committerEmail} />
+                              <AuthorLink name={commit.committerName} email={commit.committerEmail} session={props.session} />
                             </span>
                           </Show>
                           <code style={{ "word-break": "break-all", opacity: 0.8 }}>{commit.hash}</code>
@@ -2213,7 +2234,7 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
               {previewed().subject || ctx.t("panel.noSubject")}
             </strong>
             <span style={{ opacity: 0.75 }}>
-              <AuthorLink name={previewed().author} email={previewed().email} /> ·{" "}
+              <AuthorLink name={previewed().author} email={previewed().email} session={props.session} /> ·{" "}
               {formatCommitDateLabel(previewed().timestamp, now())} ·{" "}
               {commitDate(previewed().timestamp)}
             </span>
@@ -2225,7 +2246,11 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
             >
               <span style={{ opacity: 0.75 }}>
                 {ctx.t("panel.committer")}:{" "}
-                <AuthorLink name={previewed().committerName} email={previewed().committerEmail} />
+                                <AuthorLink
+                  name={previewed().committerName}
+                  email={previewed().committerEmail}
+                  session={props.session}
+                />
               </span>
             </Show>
             <code style={{ "word-break": "break-all", opacity: 0.8 }}>{previewed().hash}</code>
