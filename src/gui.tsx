@@ -3,12 +3,22 @@ import {
   MenuItem,
   Panel,
   Plugin,
+  Store,
   type PanelTab,
 } from "@opencode/plugin/gui"
+import { Schema } from "effect"
 import { GitGraphPanel } from "./gui/panel"
 import { PANEL_ID, PANEL_KEY } from "./shared/ids"
 
 export default Plugin.define({
+  stores: {
+    // Last selected panel view (graph or issues), remembered app-wide so
+    // switching tabs or sessions does not reset it.
+    panelView: Store.global(
+      Schema.Struct({ view: Schema.Literals(["graph", "issues"]) }),
+      { view: "graph" },
+    ),
+  },
   i18n: {
     en: {
       "panel.title": "Git Graph",

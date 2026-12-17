@@ -1,5 +1,6 @@
 import type { MountedSession, UiMenuEntry } from "@opencode/plugin/gui"
 import { usePlugin } from "@opencode/plugin/gui"
+import type guiEntry from "../gui"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Browser } from "@opencode/plugin/gui/browser"
@@ -332,7 +333,7 @@ function AuthorLink(props: {
 }
 
 export function GitGraphPanel(props: { readonly session: MountedSession }) {
-  const ctx = usePlugin()
+  const ctx = usePlugin<typeof guiEntry>()
   const browser = ctx.use(Browser)
   const [root, setRoot] = createSignal("")
   const [commits, setCommits] = createSignal<GitCommit[]>([])
@@ -390,7 +391,10 @@ export function GitGraphPanel(props: { readonly session: MountedSession }) {
   const [previewBranchesLoading, setPreviewBranchesLoading] = createSignal(false)
   const [previewBranchesError, setPreviewBranchesError] = createSignal("")
   const [copied, setCopied] = createSignal<string | null>(null)
-  const [view, setView] = createSignal<"graph" | "issues">("graph")
+  // Persisted app-wide (declared in gui.tsx) so the selected view survives
+  // panel remounts, tab switches, session switches, and restarts.
+  const view = () => ctx.stores.panelView.value.view
+  const setView = (next: "graph" | "issues") => ctx.stores.panelView.set({ view: next })
   const [issues, setIssues] = createSignal<GitHubIssue[]>([])
   const [issuesRepo, setIssuesRepo] = createSignal<{ owner: string; repo: string } | null>(null)
   const [issuesCounts, setIssuesCounts] = createSignal<GitHubIssueCounts>({ open: null, closed: null })

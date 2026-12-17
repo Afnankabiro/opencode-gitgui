@@ -790,6 +790,14 @@ used to be a static label.
   session's browser pane via the `Browser` contract (`canOpen`/`open`)
   before falling back to the system browser.
 
+## Persisted panel view — 2026-12-17
+
+- The selected panel view (graph/issues) is now backed by a declared global
+  store (`panelView` in the GUI definition) instead of a component-local
+  signal, so it survives panel remounts, tab switches, session switches,
+  and app restarts. It is a single app-wide preference: the last view used
+  is the view every session opens on.
+
 ## Current status against the original brief
 
 | Original feature | Status |
