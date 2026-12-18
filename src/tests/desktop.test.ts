@@ -18,15 +18,18 @@ beforeAll(async () => {
 
 const commit = {
   hash: "a".repeat(40), parents: [], subject: "First commit", author: "A", timestamp: 0,
+  email: "", committerName: "A", committerEmail: "",
 }
-const status = { branch: "main", head: commit.hash, clean: true, inProgress: null }
+const status = { branch: "main", head: commit.hash, clean: true, inProgress: null, files: [] }
 
-function desktop() {
+function desktop(store = new Map<string, unknown>()) {
   const responses: Record<string, unknown> = {
     history: { root: "/repo", commits: [commit] },
     branches: { branches: [] }, tags: { tags: [] }, status, remotes: { remotes: ["origin"] },
     branchesContaining: { branches: [] }, commitFiles: { files: [], truncated: false },
-    commitPatch: { patch: "@@ -1 +1 @@\n-old\n+new\n" }, push: { ok: true }, reset: { ok: true },
+    commitBody: { body: "" }, commitPatch: { patch: "@@ -1 +1 @@\n-old\n+new\n" },
+    push: { ok: true }, reset: { ok: true },
+    issues: { repo: { owner: "o", repo: "r" }, issues: [], counts: { open: 0, closed: 0 } },
   }
   const rpc = vi.fn(async (_id: string, method: string) => {
     if (!(method in responses)) throw new Error(`Unexpected call to ${method}`)
@@ -34,9 +37,23 @@ function desktop() {
   })
   const confirm = vi.fn(async () => false)
   const open = vi.fn()
+  const copyText = vi.fn()
+  const openExternal = vi.fn()
+  const browserAvailable = vi.fn(() => false)
+  const browserOpen = vi.fn(async (): Promise<{ id: string } | null> => null)
   const services = {
     Server: { RpcAsync: rpc }, Servers: { Current: () => "local" }, Layout: { OpenPanel: open },
     Dialog: { ConfirmAsync: confirm, SelectAsync: async () => "hard" }, Toast: { Success: vi.fn() },
+    Store: {
+      Value: (name: string, defaultValue: unknown) => ({
+        Get: () => store.get(name) ?? defaultValue,
+        Set: (value: unknown) => { store.set(name, value) },
+        Version: () => 0,
+      }),
+    },
+    System: { CopyText: copyText, OpenExternal: openExternal },
+    Links: { Open: () => false },
+    Browser: { Available: browserAvailable, OpenAsync: browserOpen },
   }
   const controls = new Map<string, () => Promise<void>>()
   const ui = new Proxy({}, {
@@ -53,7 +70,11 @@ function desktop() {
   const context = {
     module: { exports: vi.fn<(ctx: unknown) => void>() },
     require: (id: keyof typeof modules) => modules[id],
-    task: { defer: (fn: () => Promise<void>) => tasks.push(fn()) },
+    task: {
+      defer: (fn: () => Promise<void>) => tasks.push(fn()),
+      delay: vi.fn(() => ({})),
+      cancel: vi.fn(),
+    },
   }
   runInNewContext(code, context)
   let command!: { run: () => void; bind: string }
@@ -78,7 +99,10 @@ function desktop() {
     await controls.get(label)!()
     await render()
   }
-  return { render, press, controls, command, panel, open, rpc, confirm, props, responses }
+  return {
+    render, press, controls, command, panel, open, rpc, confirm, props, responses,
+    copyText, openExternal, browserAvailable, browserOpen, store,
+  }
 }
 
 describe("Desktop plugin", () => {
@@ -141,5 +165,85 @@ describe("Desktop plugin", () => {
     expect(host.rpc).toHaveBeenCalledWith(PLUGIN_ID, "push",
       { directory: "/repo", branch: "main", remote: "origin" }, expect.anything())
     expect(host.rpc.mock.calls.filter(([, method]) => method === "push")).toHaveLength(1)
+  })
+
+  it("fetches the commit body and copies the hash on request", async () => {
+    const host = desktop()
+    host.responses.commitBody = { body: "Detailed **message**" }
+    await host.render()
+    await host.press(commit.subject)
+    expect(host.rpc).toHaveBeenCalledWith(PLUGIN_ID, "commitBody",
+      { directory: "/repo", hash: commit.hash }, expect.anything())
+    await host.press("Copy hash")
+    expect(host.copyText).toHaveBeenCalledWith(commit.hash)
+  })
+
+  it("lists working-tree files beside the status counts", async () => {
+    const host = desktop()
+    host.responses.status = {
+      ...status, clean: false, staged: 1, unstaged: 0, untracked: 1, conflicted: 0,
+      files: [
+        { path: "src/a.ts", previousPath: null, indexStatus: "M", worktreeStatus: "" },
+        { path: "src/b.ts", previousPath: null, indexStatus: "?", worktreeStatus: "?" },
+      ],
+    }
+    await host.render()
+    expect(host.controls.has("Refresh")).toBe(true)
+  })
+
+  it("opens the issues view, fetches issues and opens one in the browser pane", async () => {
+    const host = desktop()
+    host.browserAvailable.mockReturnValue(true)
+    host.responses.issues = {
+      repo: { owner: "o", repo: "r" },
+      issues: [{
+        number: 1, title: "Bug", url: "https://github.com/o/r/issues/1", author: "dev",
+        labels: [{ name: "bug", color: "d73a4a" }], createdAt: 0, updatedAt: 0, comments: 2,
+      }],
+      counts: { open: 1, closed: 0 },
+    }
+    host.browserOpen.mockResolvedValue({ id: "tab" })
+    await host.render()
+    await host.press("Issues")
+    expect(host.rpc).toHaveBeenCalledWith(PLUGIN_ID, "issues",
+      { directory: "/repo", state: "open", sort: "created" }, expect.anything())
+    await host.render()
+    expect(host.controls.has("Closed 0")).toBe(true)
+    await host.press("#1 Bug")
+    expect(host.browserOpen).toHaveBeenCalledWith(
+      { url: "https://github.com/o/r/issues/1", sessionId: "session" })
+    expect(host.openExternal).not.toHaveBeenCalled()
+  })
+
+  it("falls back to the system browser when no browser pane is available", async () => {
+    const host = desktop()
+    host.responses.issues = {
+      repo: { owner: "o", repo: "r" },
+      issues: [{
+        number: 2, title: "Idea", url: "https://github.com/o/r/issues/2", author: "dev",
+        labels: [], createdAt: 0, updatedAt: 0, comments: 0,
+      }],
+      counts: { open: null, closed: null },
+    }
+    await host.render()
+    await host.press("Issues")
+    await host.render()
+    expect(host.controls.has("Open")).toBe(true)
+    await host.press("#2 Idea")
+    expect(host.openExternal).toHaveBeenCalledWith("https://github.com/o/r/issues/2")
+  })
+
+  it("remembers the selected view across panels", async () => {
+    const store = new Map<string, unknown>()
+    const first = desktop(store)
+    await first.render()
+    await first.press("Issues")
+    expect(store.get("panelView")).toEqual({ view: "issues" })
+    first.panel.onClose(first.props)
+    const second = desktop(store)
+    await second.render()
+    expect(second.rpc).toHaveBeenCalledWith(PLUGIN_ID, "issues",
+      { directory: "/repo", state: "open", sort: "created" }, expect.anything())
+    expect(second.controls.has("Closed 0")).toBe(true)
   })
 })

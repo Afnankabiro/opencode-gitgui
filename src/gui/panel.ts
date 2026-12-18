@@ -1,11 +1,15 @@
 import ui from "@opencode/ui"
 import type { GitCommit, GitFileChange, GitTag } from "../git/reader"
+import type { GitStatusFile } from "../git/actions"
 import { edgeLines } from "../graph/render"
 import { combineBranchRefs } from "../shared/branches"
 import { planAction, type Action, type Repository } from "./actions"
 import { gitClient, type GitClient, type Result } from "./client"
+import { formatCommitDateLabel } from "./commit-date"
+import { gitHubProfileUrl } from "./github-profile"
 import { branchText, graphRows, ROW_HEIGHT } from "./graph"
 import { highlightPatch, type HighlightedLine, type TokenKind } from "./highlight"
+import { issueLabelColors } from "./label-color"
 
 const tokenColors: Record<TokenKind, SemanticToken> = {
   plain: "text-base", comment: "text-weak", string: "status-success",
@@ -50,11 +54,26 @@ function statusText({ status }: Repository) {
   return parts.join(" · ")
 }
 
+type PanelView = "history" | "issues"
+type Issue = Result<"issues">["issues"][number]
+type IssueState = "open" | "closed"
+type IssueSort = "created" | "updated" | "comments"
+
 interface Detail {
   commit: GitCommit
   files?: Result<"commitFiles">
   branches?: string
+  body?: string
   error?: string
+}
+
+/** Mirrors the server's MAX_STATUS_FILES cap on `status.files`. */
+const STATUS_FILES_LIMIT = 500
+
+/** Badge colours for `git status --porcelain` codes, as in GitHub's UI. */
+const STATUS_CODE_COLORS: Record<string, string> = {
+  A: "#42be65", M: "#78a9ff", D: "#da1e28", R: "#be95ff",
+  C: "#33b1ff", T: "#f1c21b", U: "#da1e28", "?": "#8d8d8d",
 }
 
 interface Patch {
@@ -66,13 +85,18 @@ interface Patch {
 }
 
 export class GitPanel {
+  private readonly ctx: WindowContext
   private readonly git: GitClient
   private readonly changed: ScriptSignal
   private readonly editor: Editor
+  private readonly issueEditor: Editor
   private readonly connections: Connection[]
   private readonly dialog: DialogService
   private readonly toast: ToastService
+  /** Last selected view, remembered app-wide so tabs and sessions share it. */
+  private readonly viewStore: StoreValue<{ view: PanelView }>
   private timer?: TaskHandle
+  private ageTimer?: TaskHandle
   private disposed = false
   private generation = 0
   private loading = true
@@ -89,13 +113,26 @@ export class GitPanel {
   private selected?: number
   private detail?: Detail
   private patch?: Patch
+  private issuesRepo: { owner: string; repo: string } | null = null
+  private issuesItems: readonly Issue[] = []
+  private issuesCounts: { open: number | null; closed: number | null } = { open: null, closed: null }
+  /** Starts true: the issues view may render before its deferred first fetch begins. */
+  private issuesLoading = true
+  private issuesError = ""
+  private issuesRequest = 0
+  private issueState: IssueState = "open"
+  private issueSort: IssueSort = "created"
 
-  constructor(ctx: WindowContext, readonly server: string, readonly directory: string) {
+  constructor(ctx: WindowContext, readonly server: string, readonly directory: string,
+    readonly sessionId: string) {
+    this.ctx = ctx
     this.git = gitClient(ctx.GetService("Server"), server, directory)
     this.dialog = ctx.GetService("Dialog")
     this.toast = ctx.GetService("Toast")
+    this.viewStore = ctx.GetService("Store").Value("panelView", { view: "history" })
     this.changed = ctx.CreateSignal()
     this.editor = ctx.CreateEditor("")
+    this.issueEditor = ctx.CreateEditor("")
     this.connections = [
       this.editor.Changed.Connect(() => {
         this.cancelSearch()
@@ -105,7 +142,35 @@ export class GitPanel {
         })
       }),
       this.editor.Submitted.Connect(() => this.search()),
+      // Issue search filters client-side, so a re-render is all it takes.
+      this.issueEditor.Changed.Connect(() => this.changed.Fire()),
     ]
+    if (this.view() === "issues") {
+      task.defer(() => { if (!this.disposed) void this.fetchIssues() })
+    }
+    this.scheduleAgeRefresh()
+  }
+
+  /** Re-render often enough that relative ages ("2h ago") do not go stale. */
+  private scheduleAgeRefresh() {
+    this.ageTimer = task.delay(60, () => {
+      this.ageTimer = undefined
+      if (this.disposed) return
+      this.changed.Fire()
+      this.scheduleAgeRefresh()
+    })
+  }
+
+  private view(): PanelView {
+    return this.viewStore.Get().view === "issues" ? "issues" : "history"
+  }
+
+  private setView(view: PanelView) {
+    if (view === this.view() || this.disposed) return
+    this.viewStore.Set({ view })
+    this.detail = this.patch = undefined
+    this.changed.Fire()
+    if (view === "issues") void this.fetchIssues()
   }
 
   private cancelSearch() {
@@ -118,6 +183,7 @@ export class GitPanel {
     this.generation++
     this.detail = this.patch = undefined
     this.cancelSearch()
+    if (this.ageTimer !== undefined) task.cancel(this.ageTimer)
     for (const connection of this.connections) connection.Disconnect()
   }
 
@@ -207,6 +273,7 @@ export class GitPanel {
       this.git("branchesContaining", { hash }).then(({ branches }) => {
         detail.branches = combineBranchRefs(branches).map(branchText).join(", ") || "None"
       }),
+      this.git("commitBody", { hash }).then(({ body }) => { detail.body = body }),
     ].map(request => request.catch(error => { detail.error = message(error) }).finally(() => {
       if (this.detail === detail) this.changed.Fire()
     })))
@@ -268,10 +335,99 @@ export class GitPanel {
     }
   }
 
+  private async fetchIssues() {
+    if (this.disposed) return
+    const request = ++this.issuesRequest
+    this.issuesLoading = true
+    this.issuesError = ""
+    this.changed.Fire()
+    try {
+      const result = await this.git("issues", { state: this.issueState, sort: this.issueSort })
+      if (request !== this.issuesRequest || this.disposed) return
+      this.issuesRepo = result.repo
+      this.issuesItems = result.issues
+      this.issuesCounts = result.counts
+    } catch (error) {
+      if (request === this.issuesRequest) this.issuesError = message(error)
+    } finally {
+      if (request === this.issuesRequest && !this.disposed) {
+        this.issuesLoading = false
+        this.changed.Fire()
+      }
+    }
+  }
+
+  private setIssueState(state: IssueState) {
+    if (state === this.issueState || this.disposed) return
+    this.issueState = state
+    this.changed.Fire()
+    void this.fetchIssues()
+  }
+
+  private async setIssueSort() {
+    if (this.disposed) return
+    const sort = await this.dialog.SelectAsync({
+      title: "Sort issues",
+      value: this.issueSort,
+      options: [
+        { value: "created", label: "Date created" },
+        { value: "updated", label: "Recently updated" },
+        { value: "comments", label: "Most commented" },
+      ],
+    })
+    if (!sort || this.disposed || sort === this.issueSort) return
+    this.issueSort = sort as IssueSort
+    this.changed.Fire()
+    void this.fetchIssues()
+  }
+
+  /**
+   * Open a link the way the app prefers: a plugin link handler first, then
+   * the session's browser pane, and only then the system browser.
+   */
+  private openLink(url: string) {
+    const { ctx } = this
+    if (ctx.GetService("Links").Open({ href: url, sessionId: this.sessionId })) return
+    const browser = ctx.GetService("Browser")
+    const external = () => ctx.GetService("System").OpenExternal(url)
+    if (!browser.Available()) return external()
+    browser.OpenAsync({ url, sessionId: this.sessionId }).then(tab => { if (!tab) external() }, external)
+  }
+
+  private copy(text: string) {
+    try {
+      this.ctx.GetService("System").CopyText(text)
+      this.toast.Success("Copied")
+    } catch {
+      this.error = "Copy failed."
+      this.changed.Fire()
+    }
+  }
+
+  /** A "By name · date" line whose name links to the GitHub profile when the email proves one. */
+  private person(prefix: string, name: string, email: string, suffix = "") {
+    const url = gitHubProfileUrl(email)
+    return ui.rich([
+      `${prefix} `,
+      url ? { text: name, href: url, color: "text-interactive", underline: true } : { text: name },
+      suffix,
+    ], {
+      size: 12, color: "text-weak", wrap: true, selectable: true,
+      onLink: event => { if (event.href) this.openLink(event.href) },
+    })
+  }
+
   private button(text: string, onPress: () => void, disabled = false, danger = false) {
     return ui.button({
       text, size: "small", variant: danger ? "danger" : "neutral",
       disabled: this.busy || disabled, onPress,
+    })
+  }
+
+  private toggle(text: string, active: boolean, onPress: () => void, disabled = false) {
+    return ui.button({
+      text, size: "small", variant: active ? "contrast" : "neutral",
+      pressed: active, disabled, onPress,
     })
   }
 
@@ -310,7 +466,7 @@ export class GitPanel {
         ui.rich([
           refs && { text: `${refs}   `, color: ui.hex(color), bold: true },
           { text: commit.hash.slice(0, 8), mono: true },
-          `   ${commit.author} · ${date(commit)}`,
+          `   ${commit.author} · ${formatCommitDateLabel(commit.timestamp)}`,
         ], { size: 11, color: "text-weak", truncate: true, help: refs }),
       ]),
     ])
@@ -329,6 +485,7 @@ export class GitPanel {
           repo && this.action("Fetch all", "fetchAll"),
         ]),
         repo && note(statusText(repo), status?.conflicted ? "status-danger" : status?.inProgress ? "status-warning" : "text-weak"),
+        repo && repo.status.files.length > 0 && this.statusFiles(repo.status.files, version),
         repo && ui.row({ w: "full", wrap: true, gap: 5 }, [
           this.action("Checkout branch…", "checkoutBranch"), this.action("Pull", "pull"),
           this.action("Push", "push"),
@@ -362,15 +519,29 @@ export class GitPanel {
 
   private files(detail: Detail, version: string) {
     const { commit, files, branches } = detail
-    const labels = this.rows[this.selected!]!.refs
+    const selected = this.rows[this.selected!]!
     const total = files?.files.reduce((sum, file) => ({
       added: sum.added + (file.additions ?? 0), removed: sum.removed + (file.deletions ?? 0),
     }), { added: 0, removed: 0 })
+    const committer = !!commit.committerName &&
+      (commit.committerName !== commit.author || commit.committerEmail !== commit.email)
     return ui.col({ w: "full", grow: 1, shrink: true, gap: 8, px: 10, scrollY: true }, [
       this.button("← History", () => { this.detail = undefined; this.changed.Fire() }),
       ui.text(commit.subject || "(no subject)", { weight: "semibold", wrap: true, selectable: true }),
-      note(`${commit.author} · ${date(commit)}`),
-      note(commit.hash), !!labels && note(labels, "text-interactive"),
+      this.person("By", commit.author, commit.email, ` · ${date(commit)}`),
+      committer && this.person("Committer:", commit.committerName, commit.committerEmail),
+      detail.body === undefined && !detail.error && note("Loading commit message…"),
+      !!detail.body && ui.markdown({ source: detail.body, size: 12, w: "full" }),
+      ui.row({ w: "full", wrap: true, gap: 6, align: "center" }, [
+        ui.text(commit.hash, {
+          mono: true, size: 12, color: "text-weak", grow: 1, shrink: true, truncate: true, selectable: true,
+        }),
+        selected.head && note("HEAD", "text-interactive"),
+        this.button("Copy hash", () => this.copy(commit.hash)),
+        this.button("Copy message", () =>
+          this.copy([commit.subject, detail.body].filter(Boolean).join("\n\n"))),
+      ]),
+      !!selected.refs && note(selected.refs, "text-interactive"),
       note(`Parents: ${commit.parents.map(h => h.slice(0, 10)).join(", ") || "None"}`),
       note(`Containing branches: ${branches ?? "…"}`),
       ui.row({ w: "full", wrap: true, gap: 5 }, [
@@ -424,14 +595,117 @@ export class GitPanel {
     ])
   }
 
+  private statusFiles(files: readonly GitStatusFile[], version: string) {
+    return ui.col({ w: "full", gap: 4 }, [
+      ui.virtualList({
+        key: "status-files", w: "full", maxH: 150, scrollY: true, count: files.length,
+        estimatedRowHeight: 22, version,
+        rowKey: i => `${files[i]!.indexStatus}${files[i]!.worktreeStatus} ${files[i]!.path}`,
+        renderRow: i => this.statusFileRow(files[i]!),
+      }),
+      files.length >= STATUS_FILES_LIMIT &&
+        note(`Showing the first ${STATUS_FILES_LIMIT} files.`, "status-warning"),
+    ])
+  }
+
+  private statusFileRow(file: GitStatusFile) {
+    const path = file.previousPath ? `${file.previousPath} → ${file.path}` : file.path
+    const badge = (code: string) => code === "" ? undefined : ui.text(code, {
+      size: 10, mono: true, w: 12, color: ui.hex(STATUS_CODE_COLORS[code] ?? "#8d8d8d"),
+    })
+    return ui.row({ w: "full", gap: 6, align: "center" }, [
+      badge(file.indexStatus),
+      badge(file.worktreeStatus),
+      ui.text(path, {
+        size: 11, mono: true, grow: 1, shrink: true, truncate: true,
+        help: `Staged: ${file.indexStatus || "none"} · Unstaged: ${file.worktreeStatus || "none"}`,
+      }),
+    ])
+  }
+
+  private viewSwitcher() {
+    const view = this.view()
+    return ui.row({ w: "full", px: 10, gap: 5 }, [
+      this.toggle("Git Graph", view === "history", () => this.setView("history")),
+      this.toggle("Issues", view === "issues", () => this.setView("issues")),
+    ])
+  }
+
+  private issueCount(count: number | null) {
+    return count === null ? "" : ` ${count.toLocaleString()}`
+  }
+
+  private issuesView(version: string) {
+    const query = this.issueEditor.Text().trim().toLowerCase()
+    const issues = query ? this.issuesItems.filter(issue =>
+      [issue.title, issue.author, ...issue.labels.map(label => label.name), `#${issue.number}`]
+        .join(" ").toLowerCase().includes(query)) : this.issuesItems
+    const sorts: Record<IssueSort, string> = {
+      created: "Date created", updated: "Recently updated", comments: "Most commented",
+    }
+    return ui.col({ w: "full", grow: 1, shrink: true, gap: 8, px: 10 }, [
+      ui.field({
+        key: "issue-search", editor: this.issueEditor, placeholder: "Search issues",
+        clearable: true, grow: 1, shrink: true,
+      }),
+      ui.row({ w: "full", wrap: true, gap: 5, align: "center" }, [
+        this.toggle(`Open${this.issueCount(this.issuesCounts.open)}`, this.issueState === "open",
+          () => this.setIssueState("open"), this.issuesLoading),
+        this.toggle(`Closed${this.issueCount(this.issuesCounts.closed)}`, this.issueState === "closed",
+          () => this.setIssueState("closed"), this.issuesLoading),
+        ui.row({ grow: 1, shrink: true }),
+        this.button(`Sort: ${sorts[this.issueSort]}`, () => this.setIssueSort(), this.issuesLoading),
+      ]),
+      this.issuesRepo && note(`${this.issuesRepo.owner}/${this.issuesRepo.repo}`),
+      this.issuesLoading && note("Loading issues…"),
+      !this.issuesLoading && !!this.issuesError && note(this.issuesError, "status-danger"),
+      !this.issuesLoading && !this.issuesError && !this.issuesRepo &&
+        note("This repository has no GitHub remote, so its issues cannot be loaded."),
+      !this.issuesLoading && !this.issuesError && !!this.issuesRepo && !issues.length &&
+        note(query ? "No issues match your search." : "No issues found."),
+      issues.length > 0 && ui.virtualList({
+        key: `issues:${this.issueState}:${this.issueSort}`, w: "full", grow: 1, version,
+        count: issues.length, estimatedRowHeight: 56,
+        renderRow: i => this.issueRow(issues[i]!),
+      }),
+    ])
+  }
+
+  private issueRow(issue: Issue) {
+    return ui.row({
+      role: "button", label: `#${issue.number} ${issue.title}`, w: "full", py: 8, gap: 8, align: "center",
+      hover: "surface-hover", press: "surface-press", onPress: () => this.openLink(issue.url),
+    }, [
+      ui.text(`#${issue.number}`, { size: 11, color: "text-interactive", w: 44, help: issue.url }),
+      ui.col({ grow: 1, shrink: true, gap: 3 }, [
+        ui.text(issue.title, { size: 12, weight: "medium", wrap: true, selectable: true }),
+        ui.row({ w: "full", wrap: true, gap: 5, align: "center" }, [
+          ui.rich([
+            issue.author, " · ", formatCommitDateLabel(issue.updatedAt),
+            issue.comments > 0 && ` · ${issue.comments} comment${issue.comments === 1 ? "" : "s"}`,
+          ], { size: 11, color: "text-weak" }),
+          ...issue.labels.map(label => {
+            const { background, text } = issueLabelColors(label.color)
+            return ui.box({ fill: ui.hex(background), radius: 8, px: 6, py: 1 }, [
+              ui.text(label.name, { size: 10, color: ui.hex(text) }),
+            ])
+          }),
+        ]),
+      ]),
+    ])
+  }
+
   render(view: View, props: PanelProps) {
-    const version = `${props.sessionId}:${props.width}:${this.changed.Version()}:${this.editor.Version()}`
+    const version = `${props.sessionId}:${props.width}:${this.changed.Version()}:${this.editor.Version()}` +
+      `:${this.issueEditor.Version()}:${this.viewStore.Version()}`
     return view.Memo("git-graph", version, () => ui.col({
       w: "full", h: "full", py: 10, gap: 8, fill: "bg-base",
     }, [
+      this.viewSwitcher(),
       !!this.error && note(this.error, "status-danger"),
       this.busy && note("Git action in progress…"),
-      this.patch ? this.diff(this.patch, version)
+      this.view() === "issues" ? this.issuesView(version)
+        : this.patch ? this.diff(this.patch, version)
         : this.detail ? this.files(this.detail, version)
         : this.history(props.width, version),
     ]))

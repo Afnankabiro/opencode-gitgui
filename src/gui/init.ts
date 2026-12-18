@@ -36,7 +36,7 @@ export default plugin.defineWindow((ctx) => {
       let panel = panels.get(props.sessionId)
       if (!panel || panel.directory !== props.directory || panel.server !== server) {
         close(props)
-        panel = new GitPanel(ctx, server, props.directory)
+        panel = new GitPanel(ctx, server, props.directory, props.sessionId)
         panels.set(props.sessionId, panel)
         const current = panel
         task.defer(() => current.refresh())

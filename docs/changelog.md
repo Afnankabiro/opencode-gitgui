@@ -611,6 +611,94 @@ byte-for-byte the same apart from the dependency range.
   installations can upgrade. Verified that the packed installation includes
   the manifest, window entry, server and RPC contract.
 
+## PR #11 features on the native window API — 2026-12-19
+
+Goal: land the pull-request #11 feature set (relative commit ages, commit
+message preview, GitHub profile links, GitHub issues view, working-tree file
+list, remembered panel view) on the Desktop 2.6.1 native architecture, after
+the SolidJS bundle it was written against was removed in 0.2.0.
+
+### Relative commit ages
+
+- `formatCommitDateLabel` (`src/gui/commit-date.ts`) renders "just now",
+  `5m ago`, `2h ago`, "Yesterday", "2 days ago" / "3 days ago" for recent
+  commits and a plain date ("Dec 7, 2026") beyond that, DST-safe and tolerant
+  of small future timestamps from clock skew. History rows show the label
+  after the author; the exact date stays in the commit detail view.
+- The panel re-renders every 60 seconds while open so the labels do not go
+  stale; the repeating task is cancelled on dispose.
+
+### Commit message preview and copy actions
+
+- The old floating hover-preview portal has no equivalent in the native
+  contract, so the full message moved into the commit detail view: a new
+  `commitBody` RPC (`git show -s --format=%b`, validated hash, 16 KiB cap)
+  loads the body lazily when a commit is selected and renders it with the
+  host's native `ui.markdown` — headings, lists, links and code fences are
+  drawn by the host, with no Markdown parser added to the plugin.
+- "Copy hash" and "Copy message" buttons use the host clipboard service and
+  confirm with a toast; a failure surfaces as a panel error. The detail view
+  also marks the commit selected from the HEAD row.
+
+### GitHub profile links
+
+- History records now carry the author email and committer name/email
+  (`%ae`, `%cn`, `%ce` appended to the log format; additive `Commit` schema
+  fields). A name links to `https://github.com/<username>` only when the
+  email is a GitHub noreply address, which embeds the username with
+  certainty; personal addresses stay plain text. The committer line shows
+  only when the committer differs from the author.
+- Links are `ui.rich` `href` segments handled through one path: the host
+  link handler first, then the session's browser pane (`Browser` service),
+  and only then the system browser (`System.OpenExternal`).
+
+### GitHub issues view
+
+- New `issues` RPC backed by `src/git/github.ts`: resolves the GitHub remote
+  (preferring `upstream`, then `origin`, then any other GitHub remote in name
+  order), fetches up to 100 issues unauthenticated from the public API, and
+  fetches exact open/closed totals from the search API (a failed count
+  degrades to no count rather than failing the list). Pull requests and
+  malformed entries are skipped; remote URLs, labels and colours are
+  validated before use.
+- The panel gains a Git Graph / Issues switcher. The issues view has a
+  client-side search (title, author, label, number), an Open/Closed toggle
+  labelled with the exact counts, and a sort choice (date created, recently
+  updated, most commented). Rows show number, title, author, relative update
+  age, comment count and label pills in GitHub's label colours with WCAG
+  contrast text (`src/gui/label-color.ts`); clicking a row opens the issue
+  through the same link path as profile links.
+- The selected view (Git Graph or Issues) is stored with the host `Store`
+  service, so it survives closing the panel and switching tabs, sessions or
+  windows. Issues load only while the issues view is showing.
+
+### Working-tree file list
+
+- `status` now returns up to 500 `git status --porcelain=v1` entries
+  (path, rename origin, index and worktree codes) beside the existing exact
+  counts. The history header lists them with staged/unstaged code badges in
+  GitHub's status colours and a truncation note at the cap.
+
+### Limits and privacy
+
+- The issues view reads only public GitHub API data without credentials:
+  private repositories surface as a "not found" error, and GitHub rate
+  limits surface as an error message. No token handling was added.
+- `commitBody` is capped at 16 Ki characters and `status.files` at 500
+  entries; both caps are noted in the UI when reached.
+
+### Tests
+
+- Unit tests for the age label, noreply profile parsing, label contrast,
+  GitHub remote/issue parsing (including rate-limit and 404 errors), the
+  status-file parser, and the extended commit records.
+- The simulated-host Desktop tests now cover the commit body fetch, copy
+  actions, the working-tree list, the issues view including browser-pane and
+  system-browser link paths, and view persistence across panels.
+
+No Git write surface changed: the new RPC methods are read-only, and every
+existing action keeps its confirmation flow.
+
 ## Current status against the original brief
 
 | Original feature | Status |
@@ -629,6 +717,12 @@ byte-for-byte the same apart from the dependency range.
 | Confirmation flows for destructive actions | Done: every write action confirms; dirty checkout and detached checkout use a destructive confirmation; reset hard adds a select step and a stronger warning |
 | Conflict recovery | Done: continue or abort a cherry-pick or revert left in progress; merge and rebase recovery are not offered |
 | Closable tab and launcher | Done: native side panel launcher, command palette, shortcut and recently-closed entry |
+| Relative commit ages | Done: relative labels in history rows with a 60-second refresh; exact date in the detail view |
+| Full commit message | Done: Markdown body in the commit detail view, with copy-hash and copy-message actions |
+| GitHub profile links | Done: noreply commit emails only, opened via link handler, browser pane, then system browser |
+| GitHub issues view | Done: counts, search, sort, coloured labels; public API without credentials |
+| Working-tree file list | Done: up to 500 status entries with staged/unstaged badges beside the counts |
+| Remembered panel view | Done: host Store service, shared across tabs, sessions and windows |
 
 ## Next steps
 
