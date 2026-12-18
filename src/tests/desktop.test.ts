@@ -41,6 +41,9 @@ function desktop(store = new Map<string, unknown>()) {
   const openExternal = vi.fn()
   const browserAvailable = vi.fn(() => false)
   const browserOpen = vi.fn(async (): Promise<{ id: string } | null> => null)
+  const popoverOpen = vi.fn()
+  const popoverClose = vi.fn()
+  const addPopover = vi.fn()
   const services = {
     Server: { RpcAsync: rpc }, Servers: { Current: () => "local" }, Layout: { OpenPanel: open },
     Dialog: { ConfirmAsync: confirm, SelectAsync: async () => "hard" }, Toast: { Success: vi.fn() },
@@ -54,26 +57,36 @@ function desktop(store = new Map<string, unknown>()) {
     System: { CopyText: copyText, OpenExternal: openExternal },
     Links: { Open: () => false },
     Browser: { Available: browserAvailable, OpenAsync: browserOpen },
+    Popover: { Open: popoverOpen, Close: popoverClose },
   }
   const controls = new Map<string, () => Promise<void>>()
+  const hovers = new Map<string, (event: { entered?: boolean }) => void>()
   const ui = new Proxy({}, {
     get: (_, key) => (props: {
-      text?: string; label?: string; onPress?: () => Promise<void>; renderRow?: (i: number) => void; count?: number
+      text?: string; label?: string; key?: string; onPress?: () => Promise<void>;
+      onHover?: (event: { entered?: boolean }) => void; renderRow?: (i: number) => void; count?: number
     } = {}) => {
       if (props.onPress) controls.set(props.text ?? props.label!, props.onPress)
+      if (props.onHover && props.label) hovers.set(props.label, props.onHover)
       if (key === "virtualList" && props.count) props.renderRow!(0)
       return props
     },
   })
   const modules = { "@opencode/ui": ui, "@opencode/plugin": { defineWindow: (setup: unknown) => setup } }
   const tasks: Promise<void>[] = []
+  // Scheduled timers the test fires on demand instead of waiting for them.
+  const delays = new Set<{ fn: () => void }>()
   const context = {
     module: { exports: vi.fn<(ctx: unknown) => void>() },
     require: (id: keyof typeof modules) => modules[id],
     task: {
       defer: (fn: () => Promise<void>) => tasks.push(fn()),
-      delay: vi.fn(() => ({})),
-      cancel: vi.fn(),
+      delay: (_seconds: number, fn: () => void) => {
+        const entry = { fn }
+        delays.add(entry)
+        return entry
+      },
+      cancel: (entry: unknown) => { delays.delete(entry as { fn: () => void }) },
     },
   }
   runInNewContext(code, context)
@@ -86,6 +99,7 @@ function desktop(store = new Map<string, unknown>()) {
     CreateEditor: () => ({ Changed: signal, Submitted: signal, Version: () => 0, Text: () => "" }),
     AddPanel: (spec: typeof panel) => { panel = spec },
     AddCommand: (spec: typeof command) => { command = spec },
+    AddPopover: addPopover,
   })
   const props = { sessionId: "session", directory: "/repo", width: 480 }
   const view = { Memo: (_key: string, _version: string, fn: () => unknown) => fn() }
@@ -99,9 +113,22 @@ function desktop(store = new Map<string, unknown>()) {
     await controls.get(label)!()
     await render()
   }
+  function hover(label: string, entered: boolean) {
+    const handler = hovers.get(label)
+    if (!handler) throw new Error(`No hover handler registered for "${label}"`)
+    handler({ entered })
+  }
+  function flushDelays() {
+    for (const entry of [...delays]) {
+      delays.delete(entry)
+      entry.fn()
+    }
+  }
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0))
   return {
     render, press, controls, command, panel, open, rpc, confirm, props, responses,
     copyText, openExternal, browserAvailable, browserOpen, store,
+    popoverOpen, popoverClose, addPopover, hover, flushDelays, settle,
   }
 }
 
@@ -245,5 +272,42 @@ describe("Desktop plugin", () => {
     expect(second.rpc).toHaveBeenCalledWith(PLUGIN_ID, "issues",
       { directory: "/repo", state: "open", sort: "created" }, expect.anything())
     expect(second.controls.has("Closed 0")).toBe(true)
+  })
+
+  it("registers the commit preview popover", () => {
+    const host = desktop()
+    expect(host.addPopover).toHaveBeenCalledWith(expect.objectContaining({
+      id: "commit-preview", title: "Commit preview", width: 400,
+    }))
+  })
+
+  it("previews a commit on hover with its body and closes it on leave", async () => {
+    const host = desktop()
+    host.responses.commitBody = { body: "Full **message** here" }
+    await host.render()
+    host.hover(commit.subject, true)
+    host.flushDelays()
+    await host.settle()
+    expect(host.popoverOpen).toHaveBeenCalledWith(expect.objectContaining({
+      id: "commit-preview", anchorKey: `row:${commit.hash}`,
+    }))
+    const data = host.popoverOpen.mock.calls[0]![0].data
+    expect(data.body).toBe("Full **message** here")
+    expect(data.subject).toBe(commit.subject)
+    expect(data.hash).toBe(commit.hash)
+    expect(data.byline).toContain(commit.author)
+    host.hover(commit.subject, false)
+    host.flushDelays()
+    expect(host.popoverClose).toHaveBeenCalled()
+  })
+
+  it("does not preview while the commit detail is open", async () => {
+    const host = desktop()
+    await host.render()
+    await host.press(commit.subject)
+    host.hover(commit.subject, true)
+    host.flushDelays()
+    await host.settle()
+    expect(host.popoverOpen).not.toHaveBeenCalled()
   })
 })

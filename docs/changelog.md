@@ -715,6 +715,30 @@ existing action keeps its confirmation flow.
   properties, enums, runtime namespaces, import aliases) for GUI code before
   it can reach the Desktop plugin loader.
 
+## Hover preview on native history rows — 2026-12-19
+
+Goal: bring back the pull-request #11 hover preview on the native panel, now
+that the Popover service gives the window a host-placed floating surface.
+
+- Hovering a history row opens the `commit-preview` popover (registered in the
+  window entry, 400 pt wide) beside the row after a 0.8 s delay: full
+  subject, author and relative age with the exact date as tooltip, full hash,
+  refs, and the commit body rendered by the host's native `ui.markdown`.
+- The body comes from the same read-only `commitBody` RPC as the detail view,
+  fetched on first hover and cached per commit hash (cap 64 entries; hashes
+  are immutable, so cached bodies stay correct).
+- Leaving the row closes it after a 0.4 s pointer grace, so moving between
+  rows does not flicker; a stale-index guard drops the preview when the list
+  has scrolled or refreshed under the pointer. It also closes on click (the
+  detail view takes over), on refresh, and on panel dispose, and never opens
+  while loading or while the detail, patch, or issues view is showing.
+- The host owns placement and dismissal (`Popover.Open` anchored to the row's
+  key); the plugin only manages hover intent. This replaces the old DOM
+  portal, which the native contract cannot express. Copy actions and the
+  whole-commit file list remain in the detail view.
+- Simulated-host tests cover the popover registration, open-on-hover with the
+  fetched body, close-on-leave, and suppression while the detail view is open.
+
 ## Current status against the original brief
 
 | Original feature | Status |
@@ -734,7 +758,7 @@ existing action keeps its confirmation flow.
 | Conflict recovery | Done: continue or abort a cherry-pick or revert left in progress; merge and rebase recovery are not offered |
 | Closable tab and launcher | Done: native side panel launcher, command palette, shortcut and recently-closed entry |
 | Relative commit ages | Done: relative labels in history rows with a 60-second refresh; exact date in the detail view |
-| Full commit message | Done: Markdown body in the commit detail view, with copy-hash and copy-message actions |
+| Full commit message | Done: hover-preview popover on history rows and Markdown body in the commit detail view, with copy-hash and copy-message actions |
 | GitHub profile links | Done: noreply commit emails only, opened via link handler, browser pane, then system browser |
 | GitHub issues view | Done: counts, search, sort, coloured labels; public API without credentials |
 | Working-tree file list | Done: up to 500 status entries with staged/unstaged badges beside the counts |

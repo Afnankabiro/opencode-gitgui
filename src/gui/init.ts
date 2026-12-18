@@ -1,11 +1,22 @@
 import plugin from "@opencode/plugin"
 import { PANEL_ID } from "../shared/ids"
 import { GitPanel } from "./panel"
+import { commitPreviewNode, PREVIEW_POPOVER_ID, type PreviewData } from "./preview"
 
 export default plugin.defineWindow((ctx) => {
   const layout = ctx.GetService("Layout")
   const servers = ctx.GetService("Servers")
   const panels = new Map<string, GitPanel>()
+
+  ctx.AddPopover({
+    id: PREVIEW_POPOVER_ID,
+    title: "Commit preview",
+    width: 400,
+    render: (_view, props) => {
+      const data = props.data as PreviewData | undefined
+      return data ? commitPreviewNode(data) : null
+    },
+  })
 
   function close(props: PanelProps) {
     panels.get(props.sessionId)?.dispose()
