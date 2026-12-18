@@ -31,8 +31,13 @@ function desktop(store = new Map<string, unknown>()) {
     push: { ok: true }, reset: { ok: true },
     issues: { repo: { owner: "o", repo: "r" }, issues: [], counts: { open: 0, closed: 0 } },
   }
-  const rpc = vi.fn(async (_id: string, method: string) => {
+  const rpc = vi.fn(async (_id: string, method: string, body?: Record<string, unknown>) => {
     if (!(method in responses)) throw new Error(`Unexpected call to ${method}`)
+    // Desktop 2.6.4 validates the POST body as Rpc.Input ({ input: ... }).
+    const input = body?.input
+    if (!input || typeof input !== "object") {
+      throw new Error(`RPC input for ${method} is not wrapped in { input }`)
+    }
     return { ok: true, json: { output: responses[method] } }
   })
   const confirm = vi.fn(async () => false)
@@ -150,12 +155,12 @@ describe("Desktop plugin", () => {
     const host = desktop()
     await host.render()
     expect(host.rpc).toHaveBeenCalledWith(PLUGIN_ID, "history",
-      { directory: "/repo", limit: 300, offset: 0, query: "", branch: null },
+      { input: { directory: "/repo", limit: 300, offset: 0, query: "", branch: null } },
       expect.objectContaining({ directory: "/repo", server: "local" }))
     await host.press(commit.subject)
     await host.press("Full patch")
     expect(host.rpc).toHaveBeenCalledWith(PLUGIN_ID, "commitPatch",
-      { directory: "/repo", hash: commit.hash }, expect.anything())
+      { input: { directory: "/repo", hash: commit.hash } }, expect.anything())
     expect(host.controls.has("← Files")).toBe(true)
     expect(host.rpc.mock.calls.filter(([, method]) => method === "history")).toHaveLength(1)
     host.panel.onClose(host.props)
@@ -190,7 +195,7 @@ describe("Desktop plugin", () => {
     host.confirm.mockResolvedValue(true)
     await host.press("Push")
     expect(host.rpc).toHaveBeenCalledWith(PLUGIN_ID, "push",
-      { directory: "/repo", branch: "main", remote: "origin" }, expect.anything())
+      { input: { directory: "/repo", branch: "main", remote: "origin" } }, expect.anything())
     expect(host.rpc.mock.calls.filter(([, method]) => method === "push")).toHaveLength(1)
   })
 
@@ -200,7 +205,7 @@ describe("Desktop plugin", () => {
     await host.render()
     await host.press(commit.subject)
     expect(host.rpc).toHaveBeenCalledWith(PLUGIN_ID, "commitBody",
-      { directory: "/repo", hash: commit.hash }, expect.anything())
+      { input: { directory: "/repo", hash: commit.hash } }, expect.anything())
     await host.press("Copy hash")
     expect(host.copyText).toHaveBeenCalledWith(commit.hash)
   })
@@ -233,7 +238,7 @@ describe("Desktop plugin", () => {
     await host.render()
     await host.press("Issues")
     expect(host.rpc).toHaveBeenCalledWith(PLUGIN_ID, "issues",
-      { directory: "/repo", state: "open", sort: "created" }, expect.anything())
+      { input: { directory: "/repo", state: "open", sort: "created" } }, expect.anything())
     await host.render()
     expect(host.controls.has("Closed 0")).toBe(true)
     await host.press("#1 Bug")
@@ -270,14 +275,14 @@ describe("Desktop plugin", () => {
     const second = desktop(store)
     await second.render()
     expect(second.rpc).toHaveBeenCalledWith(PLUGIN_ID, "issues",
-      { directory: "/repo", state: "open", sort: "created" }, expect.anything())
+      { input: { directory: "/repo", state: "open", sort: "created" } }, expect.anything())
     expect(second.controls.has("Closed 0")).toBe(true)
   })
 
   it("registers the commit preview popover", () => {
     const host = desktop()
     expect(host.addPopover).toHaveBeenCalledWith(expect.objectContaining({
-      id: "commit-preview", title: "Commit preview", width: 400,
+      id: "commit-preview", title: "Commit preview", width: 440,
     }))
   })
 
@@ -290,6 +295,7 @@ describe("Desktop plugin", () => {
     await host.settle()
     expect(host.popoverOpen).toHaveBeenCalledWith(expect.objectContaining({
       id: "commit-preview", anchorKey: `row:${commit.hash}`,
+      side: "left", align: "start",
     }))
     const data = host.popoverOpen.mock.calls[0]![0].data
     expect(data.body).toBe("Full **message** here")

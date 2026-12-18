@@ -362,29 +362,46 @@ export class GitPanel {
 
   private async openPreview(index: number, hash: string) {
     const request = ++this.previewRequest
-    const commit = this.rows[index]?.commit
-    if (!commit || commit.hash !== hash || this.disposed || !this.previewable()) return
-    let body = this.bodies.get(hash)
-    if (body === undefined) {
-      try {
-        body = (await this.git("commitBody", { hash })).body
-        this.cacheBody(hash, body)
-      } catch {
-        body = ""
+    try {
+      const commit = this.rows[index]?.commit
+      if (!commit || commit.hash !== hash || this.disposed || !this.previewable()) return
+      let body = this.bodies.get(hash)
+      if (body === undefined) {
+        try {
+          body = (await this.git("commitBody", { hash })).body
+          this.cacheBody(hash, body)
+        } catch {
+          body = ""
+        }
+      }
+      if (request !== this.previewRequest || this.disposed || !this.previewable()) return
+      const row = this.rows[index]
+      if (!row || row.commit.hash !== hash) return
+      const data: PreviewData = {
+        hash: commit.hash,
+        subject: commit.subject || "(no subject)",
+        byline: `${commit.author} · ${formatCommitDateLabel(commit.timestamp)}`,
+        date: date(commit),
+        refs: row.refs,
+        body,
+      }
+      // Open in the main area beside the panel, level with the hovered row —
+      // where the old portal preview appeared. The host clamps at edges.
+      this.popover.Open({
+        id: PREVIEW_POPOVER_ID,
+        anchorKey: `row:${commit.hash}`,
+        side: "left",
+        align: "start",
+        gap: 8,
+        data,
+      })
+    } catch (error) {
+      // Surface failures instead of failing silently on hover.
+      if (!this.disposed) {
+        this.error = `Commit preview failed: ${message(error)}`
+        this.changed.Fire()
       }
     }
-    if (request !== this.previewRequest || this.disposed || !this.previewable()) return
-    const row = this.rows[index]
-    if (!row || row.commit.hash !== hash) return
-    const data: PreviewData = {
-      hash: commit.hash,
-      subject: commit.subject || "(no subject)",
-      byline: `${commit.author} · ${formatCommitDateLabel(commit.timestamp)}`,
-      date: date(commit),
-      refs: row.refs,
-      body,
-    }
-    this.popover.Open({ id: PREVIEW_POPOVER_ID, anchorKey: `row:${commit.hash}`, data })
   }
 
   private cacheBody(hash: string, body: string) {

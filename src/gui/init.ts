@@ -11,7 +11,7 @@ export default plugin.defineWindow((ctx) => {
   ctx.AddPopover({
     id: PREVIEW_POPOVER_ID,
     title: "Commit preview",
-    width: 400,
+    width: 440,
     render: (_view, props) => {
       const data = props.data as PreviewData | undefined
       return data ? commitPreviewNode(data) : null

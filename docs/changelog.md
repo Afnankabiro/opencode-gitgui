@@ -739,6 +739,24 @@ that the Popover service gives the window a host-placed floating surface.
 - Simulated-host tests cover the popover registration, open-on-hover with the
   fetched body, close-on-leave, and suppression while the detail view is open.
 
+## Desktop 2.6.4 RPC envelope and preview placement — 2026-12-19
+
+- **RPC inputs are now wrapped in the `Rpc.Input` envelope.** Desktop 2.6.4
+  validates the plugin RPC POST body as `{ input: ... }`, and `Server.RpcAsync`
+  sends its third argument through as the body unchanged. The bare input the
+  GUI client sent failed every call with
+  `400 rpc.invalid_input: Expected object`, so the panel could not load
+  history, status, or issues at all. `gitClient` now builds the envelope; the
+  simulated-host RPC mock rejects unwrapped inputs so the shape is pinned by
+  every existing assertion.
+- **The hover preview opens where the old portal preview appeared**: beside
+  the side panel in the main area, level with the hovered row
+  (`side: "left"`, `align: "start"`, 8 pt gap), 440 pt wide. The host owns
+  placement and flips or clamps at window edges.
+- **Preview failures are no longer silent**: an error while fetching the
+  body or opening the popover surfaces in the panel's error banner instead of
+  doing nothing.
+
 ## Current status against the original brief
 
 | Original feature | Status |
