@@ -86,6 +86,14 @@ interface Patch {
 
 export class GitPanel {
   private readonly ctx: WindowContext
+  /**
+   * Plain fields, not constructor parameter properties: the Psychoscript VM
+   * runs erasable TypeScript only, and parameter properties need runtime code
+   * generation.
+   */
+  readonly server: string
+  readonly directory: string
+  readonly sessionId: string
   private readonly git: GitClient
   private readonly changed: ScriptSignal
   private readonly editor: Editor
@@ -123,9 +131,11 @@ export class GitPanel {
   private issueState: IssueState = "open"
   private issueSort: IssueSort = "created"
 
-  constructor(ctx: WindowContext, readonly server: string, readonly directory: string,
-    readonly sessionId: string) {
+  constructor(ctx: WindowContext, server: string, directory: string, sessionId: string) {
     this.ctx = ctx
+    this.server = server
+    this.directory = directory
+    this.sessionId = sessionId
     this.git = gitClient(ctx.GetService("Server"), server, directory)
     this.dialog = ctx.GetService("Dialog")
     this.toast = ctx.GetService("Toast")

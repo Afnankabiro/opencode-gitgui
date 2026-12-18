@@ -699,6 +699,22 @@ the SolidJS bundle it was written against was removed in 0.2.0.
 No Git write surface changed: the new RPC methods are read-only, and every
 existing action keeps its confirmation flow.
 
+## Psychoscript erasable-syntax fix — 2026-12-19
+
+- Desktop 2.6.4 runs GUI plugins from Psychoscript source and supports only
+  erasable TypeScript syntax. The `GitPanel` constructor used parameter
+  properties (`readonly server`, `readonly directory`, `readonly sessionId`),
+  which need runtime code generation, so the plugin failed to load with
+  "TypeScript constructor parameter properties require runtime code
+  generation". The window never registered the panel, which is why no
+  Git Graph entry appeared in the sidebar.
+- The three values are now plain `readonly` fields assigned in the constructor
+  body; behaviour and the public surface are unchanged.
+- `erasableSyntaxOnly` is enabled in `src/gui/tsconfig.json`, so
+  `npm run typecheck` now rejects this whole syntax class (parameter
+  properties, enums, runtime namespaces, import aliases) for GUI code before
+  it can reach the Desktop plugin loader.
+
 ## Current status against the original brief
 
 | Original feature | Status |
