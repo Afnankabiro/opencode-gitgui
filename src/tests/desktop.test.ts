@@ -66,13 +66,16 @@ function desktop(store = new Map<string, unknown>()) {
   }
   const controls = new Map<string, () => Promise<void>>()
   const hovers = new Map<string, (event: { entered?: boolean }) => void>()
+  const selectChanges = new Map<string, (event: { value: string }) => void>()
   const ui = new Proxy({}, {
     get: (_, key) => (props: {
       text?: string; label?: string; key?: string; onPress?: () => Promise<void>;
-      onHover?: (event: { entered?: boolean }) => void; renderRow?: (i: number) => void; count?: number
+      onHover?: (event: { entered?: boolean }) => void; onChange?: (event: { value: string }) => void;
+      renderRow?: (i: number) => void; count?: number; value?: string; options?: Array<{ value: string; label: string }>
     } = {}) => {
       if (props.onPress) controls.set(props.text ?? props.label!, props.onPress)
       if (props.onHover && props.label) hovers.set(props.label, props.onHover)
+      if (props.onChange && props.key) selectChanges.set(props.key, props.onChange)
       if (key === "virtualList" && props.count) props.renderRow!(0)
       return props
     },
@@ -123,6 +126,11 @@ function desktop(store = new Map<string, unknown>()) {
     if (!handler) throw new Error(`No hover handler registered for "${label}"`)
     handler({ entered })
   }
+  function selectChange(key: string, value: string) {
+    const handler = selectChanges.get(key)
+    if (!handler) throw new Error(`No select change handler registered for "${key}"`)
+    handler({ value })
+  }
   function flushDelays() {
     for (const entry of [...delays]) {
       delays.delete(entry)
@@ -133,7 +141,7 @@ function desktop(store = new Map<string, unknown>()) {
   return {
     render, press, controls, command, panel, open, rpc, confirm, props, responses,
     copyText, openExternal, browserAvailable, browserOpen, store,
-    popoverOpen, popoverClose, addPopover, hover, flushDelays, settle,
+    popoverOpen, popoverClose, addPopover, hover, flushDelays, settle, selectChange,
   }
 }
 
@@ -236,7 +244,7 @@ describe("Desktop plugin", () => {
     }
     host.browserOpen.mockResolvedValue({ id: "tab" })
     await host.render()
-    await host.press("Issues")
+    await host.selectChange("view-switcher", "issues")
     expect(host.rpc).toHaveBeenCalledWith(PLUGIN_ID, "issues",
       { directory: "/repo", state: "open", sort: "created" }, expect.anything())
     await host.render()
@@ -258,7 +266,7 @@ describe("Desktop plugin", () => {
       counts: { open: null, closed: null },
     }
     await host.render()
-    await host.press("Issues")
+    await host.selectChange("view-switcher", "issues")
     await host.render()
     expect(host.controls.has("Open")).toBe(true)
     await host.press("#2 Idea")
@@ -269,7 +277,7 @@ describe("Desktop plugin", () => {
     const store = new Map<string, unknown>()
     const first = desktop(store)
     await first.render()
-    await first.press("Issues")
+    await first.selectChange("view-switcher", "issues")
     expect(store.get("panelView")).toEqual({ view: "issues" })
     first.panel.onClose(first.props)
     const second = desktop(store)

@@ -557,10 +557,11 @@ export class GitPanel {
     })
   }
 
-  private toggle(text: string, active: boolean, onPress: () => void, disabled = false) {
+  private issueStateButton(label: string, count: number | null, active: boolean, onPress: () => void) {
+    const displayText = `${label}${count === null ? "" : ` ${count.toLocaleString()}`}`
     return ui.button({
-      text, size: "small", variant: active ? "contrast" : "neutral",
-      pressed: active, disabled, onPress,
+      text: displayText, size: "small", variant: active ? "contrast" : "neutral",
+      pressed: active, disabled: this.issuesLoading, onPress,
     })
   }
 
@@ -613,8 +614,10 @@ export class GitPanel {
     return ui.col({ w: "full", grow: 1, shrink: true, gap: 8 }, [
       ui.col({ w: "full", px: 10, gap: 8 }, [
         ui.row({ align: "center", gap: 6, w: "full" }, [
-          ui.text(status?.branch ?? (status ? `Detached HEAD · ${status.head?.slice(0, 8)}` : "Git Graph"),
+          ui.text(this.root ? this.root.split("/").pop() ?? this.root : this.directory,
             { grow: 1, shrink: true, truncate: true, weight: "semibold", help: this.root || this.directory }),
+          ui.text(status?.branch ?? (status ? `Detached HEAD · ${status.head?.slice(0, 8)}` : ""),
+            { size: 11, color: "text-weak" }),
           this.button("Refresh", () => this.refresh(), this.loading),
           repo && this.action("Fetch all", "fetchAll"),
         ]),
@@ -759,14 +762,17 @@ export class GitPanel {
 
   private viewSwitcher() {
     const view = this.view()
-    return ui.row({ w: "full", px: 10, gap: 5 }, [
-      this.toggle("Git Graph", view === "history", () => this.setView("history")),
-      this.toggle("Issues", view === "issues", () => this.setView("issues")),
+    return ui.row({ w: "full", px: 10, gap: 8 }, [
+      ui.select({
+        key: "view-switcher",
+        value: view,
+        options: [
+          { value: "history", label: "Git Graph" },
+          { value: "issues", label: "Issues" },
+        ],
+        onChange: event => this.setView(event.value as PanelView),
+      }),
     ])
-  }
-
-  private issueCount(count: number | null) {
-    return count === null ? "" : ` ${count.toLocaleString()}`
   }
 
   private issuesView(version: string) {
@@ -783,10 +789,10 @@ export class GitPanel {
         clearable: true, w: "full",
       }),
       ui.row({ w: "full", wrap: true, gap: 5, align: "center" }, [
-        this.toggle(`Open${this.issueCount(this.issuesCounts.open)}`, this.issueState === "open",
-          () => this.setIssueState("open"), this.issuesLoading),
-        this.toggle(`Closed${this.issueCount(this.issuesCounts.closed)}`, this.issueState === "closed",
-          () => this.setIssueState("closed"), this.issuesLoading),
+        this.issueStateButton("Open", this.issuesCounts.open, this.issueState === "open",
+          () => this.setIssueState("open")),
+        this.issueStateButton("Closed", this.issuesCounts.closed, this.issueState === "closed",
+          () => this.setIssueState("closed")),
         ui.row({ grow: 1, shrink: true }),
         this.button(`Sort: ${sorts[this.issueSort]}`, () => this.setIssueSort(), this.issuesLoading),
       ]),
