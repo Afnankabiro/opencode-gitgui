@@ -11,11 +11,12 @@ export type Result<M extends Method> = Rpc.Output<Methods[M]["output"]>
 export function gitClient(server: ServerService, serverId: string, directory: string) {
   return async function call<M extends Method>(method: M, args: Input<M>): Promise<Result<M>> {
     if (!directory) throw new Error("Open a session in a Git repository.")
-    // Desktop 2.6.4 validates the POST body as `Rpc.Input` (`{ input: ... }`)
-    // and `RpcAsync` sends its third argument through as the body unchanged,
-    // so the envelope is built here. A bare input fails with 400
-    // "rpc.invalid_input: Expected object".
-    const response = await server.RpcAsync(PLUGIN_ID, method, { input: { ...args, directory } }, {
+    // The server validates the POST body as `Rpc.Input` (`{ input: ... }`),
+    // and `Server.RpcAsync` builds that envelope around its third argument.
+    // Passing a pre-wrapped `{ input: ... }` here double-wraps the body and
+    // Desktop 2.6.4 rejects it with `400 rpc.invalid_input: Missing key at
+    // ["directory"]`.
+    const response = await server.RpcAsync(PLUGIN_ID, method, { ...args, directory }, {
       directory, server: serverId, timeout: 130,
     })
     const body = response.json

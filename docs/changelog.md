@@ -757,6 +757,26 @@ that the Popover service gives the window a host-placed floating surface.
   body or opening the popover surfaces in the panel's error banner instead of
   doing nothing.
 
+## RPC envelope correction — 2026-12-19
+
+The envelope entry above was based on a wrong hypothesis and is reverted here.
+
+- `Server.RpcAsync` **builds the server's `Rpc.Input` envelope (`{ input: ... }`)
+  around its third argument itself**. Passing a pre-wrapped `{ input: ... }`
+  double-wraps the body: Desktop 2.6.4 validates the inner envelope and fails
+  every call with `400 rpc.invalid_input: Missing key at ["directory"]`.
+  `gitClient` is back to passing the bare input, and the comment records the
+  behavior so it is not "fixed" again.
+- The earlier `400`s that motivated the envelope change were a server
+  start-up/registration artifact — the failing calls hit a server instance
+  that had started seconds earlier and had not registered the plugin's RPC
+  methods yet. Their status code coincided with a bare-body reproduction,
+  which sent the diagnosis down the wrong path.
+- The simulated-host RPC mock now rejects pre-wrapped inputs, pinning the
+  bare-input wire shape in every assertion.
+- The preview placement (beside the panel, level with the row, 440 pt) and
+  the visible-error handling from the same commit are unchanged and remain.
+
 ## Current status against the original brief
 
 | Original feature | Status |
