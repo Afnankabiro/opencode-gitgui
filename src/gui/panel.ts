@@ -780,7 +780,7 @@ export class GitPanel {
     return ui.col({ w: "full", grow: 1, shrink: true, gap: 8, px: 10 }, [
       ui.field({
         key: "issue-search", editor: this.issueEditor, placeholder: "Search issues",
-        clearable: true, grow: 1, shrink: true,
+        clearable: true, w: "full",
       }),
       ui.row({ w: "full", wrap: true, gap: 5, align: "center" }, [
         this.toggle(`Open${this.issueCount(this.issuesCounts.open)}`, this.issueState === "open",

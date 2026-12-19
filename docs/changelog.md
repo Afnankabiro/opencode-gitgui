@@ -777,6 +777,15 @@ The envelope entry above was based on a wrong hypothesis and is reverted here.
 - The preview placement (beside the panel, level with the row, 440 pt) and
   the visible-error handling from the same commit are unchanged and remain.
 
+## Issues view search field layout fix — 2026-12-19
+
+- The issues view search field carried `grow: 1` while sitting directly in a
+  column, where growth applies to the vertical axis: the field stretched over
+  the whole panel and squeezed the toggles, states and issue list out of view.
+  It now spans the full width at its natural height (`w: "full"`, no grow).
+  The history view's search field is unaffected — it sits in a row, where
+  `grow` is horizontal, which is what it needs there.
+
 ## Current status against the original brief
 
 | Original feature | Status |
